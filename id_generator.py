@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-证件号生成器 V2.3
+证件号生成器 V2.4
 基于原作者 V1.0.0（统一社会信用代码 / 组织机构代码）扩展：
   1) 新增居民身份证号码生成（GB 11643-1999 校验）；
-  2) 地区码改为按真实行政区划三级联动选择（省 / 市 / 区县，GB/T 2260）。
+  2) 地区码改为按真实行政区划三级联动选择（省 / 市 / 区县，GB/T 2260）；
+  3) V2.4 新增营业执照注册号（15 位，ISO 7064 MOD 11-2 校验），
+     组织机构代码可选“带横线 / 不带横线”两种输出。
 
 【用途声明】本程序生成的号码均为随机虚构，仅供软件开发测试、系统联调、
 数据脱敏演示等合法场景使用。严禁用于伪造证件、冒用他人身份、绕过实名认证
@@ -76,6 +78,48 @@ def Org_code():
     """生成 8 位-1 位格式的组织机构代码，如 12345678-X"""
     org_code = create_organization().replace("-", "")
     return org_code[:8] + "-" + org_code[-1]
+
+
+# ---------------- 营业执照注册号（15 位，ISO 7064:1983 MOD 11-2） ----------------
+def biz_check_code(body14):
+    """
+    计算 15 位工商登记注册号的第 15 位校验码。
+    算法即 ISO 7064:1983 MOD 11-2（混合系统）：模数 11、基数 2，
+    逐位做 n = ((d + n) % 10) * 2 % 11 迭代，末值换算为校验码。
+    """
+    n = 10
+    for ch in body14:
+        n = (int(ch) + n) % 10
+        if n == 0:
+            n = 10
+        n = (n * 2) % 11
+    if n == 0:
+        return "1"
+    if n == 1:
+        return "0"
+    return str(11 - n)
+
+
+def biz_verify(code15):
+    """校验 15 位营业执照注册号：长度、纯数字、校验位一致"""
+    code15 = str(code15 or "").strip()
+    if len(code15) != 15 or not code15.isdigit():
+        return False
+    return biz_check_code(code15[:14]) == code15[-1]
+
+
+def create_business_license(area6=""):
+    """
+    生成 15 位营业执照注册号：
+      6 位登记机关行政区划码 + 8 位顺序码 + 1 位校验码。
+      顺序码首位不为 0；区划码默认取真实区县码，也可由界面地区选择传入。
+    """
+    area6 = str(area6 or "").strip()
+    if len(area6) != 6 or not area6.isdigit():
+        area6 = build_area6("", "", "")
+    body = (area6 + str(random.randint(1, 9))
+            + "".join(str(random.randint(0, 9)) for _ in range(7)))
+    return body + biz_check_code(body)
 
 
 # ---------------- 居民身份证号码（GB 11643-1999） ----------------
@@ -307,12 +351,12 @@ for _pc, _pn, _cs in PROVINCES:
 # 让 Windows 任务栏把本程序识别为独立应用，图标取进程图标（与 exe 内嵌图标一致）
 try:
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-        "Marvis.ZhengJianHaoGenerator.V23")
+        "Marvis.ZhengJianHaoGenerator.V24")
 except Exception:
     pass
 
 window = Tk()
-window.title("证件号生成器 V2.3")
+window.title("证件号生成器 V2.4")
 
 # 统一配色 / 字体
 BG        = "#EEF2F8"    # 窗口底色
@@ -329,7 +373,7 @@ DANGER    = "#C0392B"    # 声明文字
 F_UI      = "Microsoft YaHei"
 F_MONO    = "Consolas"
 
-WW, WH = 560, 462
+WW, WH = 560, 544
 sw = window.winfo_screenwidth()
 sh = window.winfo_screenheight()
 window.geometry("%dx%d+%d+%d" % (WW, WH, (sw - WW) / 2, (sh - WH) / 2))
@@ -418,19 +462,19 @@ def card_title(parent, title, note):
 
 def about1():
     no_love = Toplevel(window)
-    no_love.geometry("448x574+%d+%d" % ((sw - 448) / 2, (sh - 574) / 2))
+    no_love.geometry("448x630+%d+%d" % ((sw - 448) / 2, (sh - 630) / 2))
     no_love.title("关于本程序")
     no_love.configure(bg=CARD)
     no_love.resizable(False, False)
     apply_icon(no_love)
-    Label(no_love, text="证件号生成器 V2.3.0", font=(F_UI, 12, "bold"),
+    Label(no_love, text="证件号生成器 V2.4.0", font=(F_UI, 12, "bold"),
           bg=CARD, fg=TXT).place(x=20, y=14)
     Label(no_love, text="仅供软件测试与系统联调使用", font=(F_UI, 8),
           bg=CARD, fg=SUB).place(x=20, y=42)
     Frame(no_love, bg=CARD_BD).place(x=20, y=64, width=408, height=1)
     EditText0 = Text(no_love, bd=0, highlightthickness=1, highlightbackground=CARD_BD,
                      bg="#F7FAFD", fg=TXT, font=(F_UI, 8), padx=10, pady=8, wrap="word")
-    EditText0.place(x=18, y=72, width=412, height=438)
+    EditText0.place(x=18, y=72, width=412, height=468)
     EditText0.insert(1.0, "【使用说明】\n"
                           "    本程序为单文件绿色版，双击即可运行，无需安装 Python。\n"
                           "    生成的号码均为随机虚构，仅供软件测试与系统联调。\n"
@@ -438,6 +482,8 @@ def about1():
                           "    出生日期为“年 / 月 / 日”三个下拉框，也可直接手工输入：\n"
                           "      可整串粘贴 19900101 / 1990-1-1 / 1990年1月1日 自动拆分；\n"
                           "      也可单独在年 / 月 / 日框内输入数字；“随机”即自动取值。\n"
+                          "    营业执照注册号 15 位，区划码跟随上方地区选择；\n"
+                          "    组织机构代码可勾选“带横线”，输出 64216828-6 或 642168286。\n"
                           "    严禁用于伪造证件、冒用他人身份或绕过实名认证。\n"
                           "\n"
                           "【版本历史】\n"
@@ -456,28 +502,51 @@ def about1():
                           "          使用说明并入本窗口，取消“帮助”按钮\n"
                           "V2.2 改进：出生日期支持手工输入（整串日期自动拆分）；\n"
                           "          年份下拉框最大年份改为系统年份 +10 年\n"
-                          "V2.3 修正：窗口与任务栏图标统一为程序图标")
+                          "V2.3 修正：窗口与任务栏图标统一为程序图标\n"
+                          "V2.4 新增：营业执照注册号（15 位，含校验位）；\n"
+                          "          组织机构代码可选“带横线 / 不带横线”两种输出")
+    # 按实际排版行数自动适配窗口与文本框高度，避免版本历史被裁切
+    EditText0.update_idletasks()
+    info = EditText0.dlineinfo("1.0")
+    line_h = info[3] if info else 16
+    try:
+        disp_lines = int(EditText0.count("1.0", "end-1c", "displaylines")[0])
+    except Exception:
+        disp_lines = 30
+    text_h = (disp_lines + 1) * line_h + 24
+    win_h = 72 + text_h + 16 + 28 + 18
+    no_love.geometry("448x%d+%d+%d" % (win_h, (sw - 448) / 2, (sh - win_h) / 2))
+    EditText0.place(x=18, y=72, width=412, height=text_h)
     EditText0.configure(state="disabled")
-    flat_btn(no_love, "确 定", no_love.destroy, 354, 522, 76, 28)
+    flat_btn(no_love, "确 定", no_love.destroy, 354, 72 + text_h + 16, 76, 28)
 
 
 # ===== 顶部标题栏 =====
 hdr = Frame(window, bg=PRIMARY)
 hdr.place(x=0, y=0, width=WW, height=62)
 Label(hdr, text="证件号生成器", font=(F_UI, 15, "bold"), bg=PRIMARY, fg="#FFFFFF").place(x=20, y=9)
-Label(hdr, text="统一社会信用代码 · 组织机构代码 · 身份证号码        V2.3",
+Label(hdr, text="统一社会信用代码 · 营业执照 · 组织机构代码 · 身份证号码     V2.4",
       font=(F_UI, 8), bg=PRIMARY, fg="#C9DDF7").place(x=22, y=38)
 
-# ===== 三段号码卡片 =====
+# ===== 号码卡片：统一社会信用代码 / 营业执照 / 组织机构代码 / 身份证号码 =====
 card1 = make_card(72, 76)
 card_title(card1, "统一社会信用代码", "18 位 · GB 32100-2015")
 EditText = out_box(card1, 14, 30, 384, 32)
 
-card2 = make_card(154, 76)
-card_title(card2, "组织机构代码", "9 位 · 随机生成")
-EditText1 = out_box(card2, 14, 30, 384, 32)
+cardBL = make_card(154, 76)
+card_title(cardBL, "营业执照注册号", "15 位 · ISO 7064 MOD 11-2")
+EditText3 = out_box(cardBL, 14, 30, 384, 32)
 
-card3 = make_card(236, 184)
+card2 = make_card(236, 76)
+card_title(card2, "组织机构代码", "9 位 · GB 11714")
+EditText1 = out_box(card2, 14, 30, 384, 32)
+hyphen_var = BooleanVar(value=True)
+Checkbutton(card2, text="带横线", variable=hyphen_var, bg=CARD, fg=SUB,
+            activebackground=CARD, activeforeground=TXT, selectcolor=CARD,
+            bd=0, highlightthickness=0, font=(F_UI, 8), cursor="hand2"
+            ).place(x=372, y=4)
+
+card3 = make_card(318, 184)
 card_title(card3, "身份证号码", "18 位 · GB 11643-1999，含校验位")
 EditText2 = out_box(card3, 14, 30, 384, 32)
 
@@ -497,14 +566,20 @@ def deleteValue3():
     EditText2.delete(1.0, END)
 
 
+def deleteValue4():
+    """清空营业执照注册号文本框"""
+    EditText3.delete(1.0, END)
+
+
 def printtext1():
     """三证合一文本框"""
     EditText.insert(0.0, create_social_credit())
 
 
 def printtext2():
-    """组织机构代码文本框"""
-    EditText1.insert(0.0, Org_code())
+    """组织机构代码文本框：按“带横线”勾选输出 8-1 或 9 位连写"""
+    code = create_organization().replace("-", "")
+    EditText1.insert(0.0, (code[:8] + "-" + code[-1]) if hyphen_var.get() else code)
 
 
 def printtext3():
@@ -519,7 +594,13 @@ def printtext3():
     EditText2.insert(0.0, num)
 
 
+def printtext4():
+    """营业执照注册号文本框：登记机关区划码跟随上方地区选择"""
+    EditText3.insert(0.0, create_business_license(current_area()))
+
+
 Bu1 = flat_btn(card1, "生 成", (lambda: [deleteValue1(), printtext1()]), 410, 30, 108, 32)
+Bu4 = flat_btn(cardBL, "生 成", (lambda: [deleteValue4(), printtext4()]), 410, 30, 108, 32)
 Bu2 = flat_btn(card2, "生 成", (lambda: [deleteValue2(), printtext2()]), 410, 30, 108, 32)
 Bu3 = flat_btn(card3, "生 成", (lambda: [deleteValue3(), printtext3()]), 410, 30, 108, 32)
 RANDOM_TEXT = "随机"
@@ -773,10 +854,12 @@ dist_box.bind("<<ComboboxSelected>>", refresh_area)
 
 
 def reset_all():
-    """重置：清空三个号码框，生日 / 性别 / 地区恢复随机"""
+    """重置：清空四个号码框，生日 / 性别 / 地区恢复随机"""
     deleteValue1()
     deleteValue2()
     deleteValue3()
+    deleteValue4()
+    hyphen_var.set(True)
     year_var.set(RANDOM_TEXT)
     month_var.set(RANDOM_TEXT)
     day_var.set(RANDOM_TEXT)
@@ -793,9 +876,9 @@ flat_btn(hdr, "重 置", reset_all, 476, 16, 70, 30, bg=HDR_BTN, hover=HDR_BTN_H
 # ---------------- 底部声明：滚动字幕 ----------------
 TIP_TEXT = ("【声明】本工具生成的号码均为随机虚构，仅供软件测试与系统联调使用。"
             "严禁用于伪造证件、冒用他人身份或绕过实名认证，违者责任自负。")
-Frame(window, bg=CARD_BD).place(x=14, y=426, width=532, height=1)
+Frame(window, bg=CARD_BD).place(x=14, y=508, width=532, height=1)
 tip_canvas = Canvas(window, height=26, bg=BG, highlightthickness=0, bd=0)
-tip_canvas.place(x=0, y=430, width=WW, height=26)
+tip_canvas.place(x=0, y=512, width=WW, height=26)
 tip_item = tip_canvas.create_text(WW, 13, text=TIP_TEXT, anchor="w",
                                   font=(F_UI, 8), fill=DANGER)
 tip_paused = [False]
