@@ -1,4 +1,4 @@
-# 证件号生成器 V2.5
+# 证件号生成器 V2.6
 
 [![Build EXE](https://github.com/w5456448820/id-number-generator/actions/workflows/build.yml/badge.svg)](https://github.com/w5456448820/id-number-generator/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -13,7 +13,7 @@
 
 ## 下载即用
 
-从 [Releases](https://github.com/w5456448820/id-number-generator/releases/latest) 下载 `IDNumberGenerator-v2.5.0.exe`，为 PyInstaller 打包的单文件程序，双击运行，无需安装 Python。
+从 [Releases](https://github.com/w5456448820/id-number-generator/releases/latest) 下载 `IDNumberGenerator-v2.6.0.exe`，为 PyInstaller 打包的单文件程序，双击运行，无需安装 Python。
 
 - 文件大小约 10 MB，Windows 10 / 11（x64）
 - 无数字签名，首次运行可能触发 SmartScreen 提示，选择"更多信息 → 仍要运行"即可
@@ -28,7 +28,7 @@
 | 组织机构代码 | 9 位，校验位遵循 **GB 11714**（加权 `[3,7,9,10,5,8,4,2]`，模 11 取校验码，10 记作 `X`）；可勾选"带横线"输出 `12345678-9` 或 `123456789` |
 | 居民身份证号 | 18 位，校验位遵循 **GB 11643-1999**（加权 `[7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2]`，校验串 `10X98765432`），第 17 位奇男偶女 |
 | 地区三级联动 | 内置 `pca-code.json`，31 省 / 342 市 / **2978 个真实区县码**；选择"随机"时只从真实区县中抽取 |
-| 企业类号码地区 | 顶部独立地区卡片，含省 / 市 / 区县三级联动，同时作用于统一社会信用代码与营业执照注册号；与身份证地区互不影响 |
+| 企业类号码区域 | 统一社会信用代码、营业执照注册号、组织机构代码集中在同一张卡片：地区（省 / 市 / 区县三级联动）与三类号码同区呈现，前两类按所选地区生成，组织机构代码无区划位；与身份证地区互不影响 |
 | 出生日期 | 年 / 月 / 日三个下拉框，也可直接手输：整串 `19900101`、`1990-1-1`、`1990年1月1日` 会自动拆分；默认随机 |
 | 年份上限 | 系统当前年份 + 10（当前为 2036） |
 | 其他 | 性别下拉框、一键重置（含清空营业执照、恢复带横线）、号码一键复制、底部滚动合规声明 |
@@ -49,7 +49,7 @@ pyinstaller --onefile --noconsole ^
   --icon app.ico ^
   --add-data "pca-code.json;." ^
   --add-data "app.ico;." ^
-  --name "证件号生成器V2.5" ^
+  --name "证件号生成器V2.6" ^
   id_generator.py
 ```
 
@@ -58,7 +58,7 @@ pyinstaller --onefile --noconsole ^
 ## 项目结构
 
 ```
-├── id_generator.py          # 主程序（V2.5 源码）
+├── id_generator.py          # 主程序（V2.6 源码）
 ├── pca-code.json            # 行政区划数据（省 / 市 / 区县，GB/T 2260）
 ├── app.ico                  # 程序图标（16/32/48/64/128/256 多尺寸）
 ├── screenshots/             # 界面截图
@@ -84,6 +84,7 @@ pyinstaller --onefile --noconsole ^
 | V2.3 | 修复图标未打包导致任务栏显示 Tk 默认图标的问题；`resource_path` 三级查找；设置进程 AppUserModelID，任务栏/标题栏/文件图标统一 |
 | V2.4 | 新增营业执照注册号（15 位，ISO 7064 MOD 11-2 校验）；组织机构代码改为标准校验位并支持"带横线 / 不带横线"切换 |
 | V2.5 | 新增独立"企业类号码地区"卡片：统一社会信用代码、营业执照注册号可按指定省 / 市 / 区县生成，与身份证地区互不影响 |
+| V2.6 | 将统一社会信用代码、营业执照注册号、组织机构代码整合为同一"企业类号码"区域，地区选择与三类号码同卡片呈现，界面更紧凑（窗口高度 616→512） |
 
 ## 自动打包（GitHub Actions）
 
@@ -101,8 +102,8 @@ pyinstaller --onefile --noconsole ^
 发布新版本只需：
 
 ```bash
-git tag v2.5.0
-git push origin v2.5.0
+git tag v2.6.0
+git push origin v2.6.0
 ```
 
 ## 许可证
