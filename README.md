@@ -1,21 +1,23 @@
-# 证件号生成器 V2.6
+# 证件号生成器 V2.7
 
 [![Build EXE](https://github.com/w5456448820/id-number-generator/actions/workflows/build.yml/badge.svg)](https://github.com/w5456448820/id-number-generator/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 > **本工具生成的号码均为随机虚构，仅供软件开发测试、系统联调、数据脱敏演示等合法场景使用。严禁用于伪造证件、冒用他人身份、绕过实名认证或任何其他违法违规用途，使用者须自行承担全部法律责任。**
 
-基于 tkinter 的 Windows 单文件绿色版工具，可生成四类合法校验的号码：**统一社会信用代码（18 位）**、**营业执照注册号（15 位）**、**组织机构代码（9 位）**、**居民身份证号码（18 位）**，地区码取自真实行政区划。
+基于 tkinter 的 Windows 单文件绿色版工具，可生成六类合法校验的号码：**统一社会信用代码（18 位）**、**营业执照注册号（15 位）**、**组织机构代码（9 位）**、**居民身份证号码（18 位）**、**手机号码（11 位）**、**银行卡号（12~19 位）**。地区码取自真实行政区划，手机号按真实号段归属地生成，银行卡号按真实银行 BIN 前缀生成，地区 / 银行 / 手机号段数据均可在程序内一键联网更新。
 
 ## 界面预览
 
 ![主界面](screenshots/main.png)
 
+![数据更新](screenshots/update.png)
+
 ## 下载即用
 
-从 [Releases](https://github.com/w5456448820/id-number-generator/releases/latest) 下载 `IDNumberGenerator-v2.6.0.exe`，为 PyInstaller 打包的单文件程序，双击运行，无需安装 Python。
+从 [Releases](https://github.com/w5456448820/id-number-generator/releases/latest) 下载 `IDNumberGenerator-v2.7.0.exe`，为 PyInstaller 打包的单文件程序，双击运行，无需安装 Python。
 
-- 文件大小约 10 MB，Windows 10 / 11（x64）
+- 文件大小约 12 MB，Windows 10 / 11（x64）
 - 无数字签名，首次运行可能触发 SmartScreen 提示，选择"更多信息 → 仍要运行"即可
 - 任务栏、窗口标题栏、exe 文件图标统一为 `app.ico`
 
@@ -29,6 +31,9 @@
 | 居民身份证号 | 18 位，校验位遵循 **GB 11643-1999**（加权 `[7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2]`，校验串 `10X98765432`），第 17 位奇男偶女 |
 | 地区三级联动 | 内置 `pca-code.json`，31 省 / 342 市 / **2978 个真实区县码**；选择"随机"时只从真实区县中抽取 |
 | 企业类号码区域 | 统一社会信用代码、营业执照注册号、组织机构代码集中在同一张卡片：地区（省 / 市 / 区县三级联动）与三类号码同区呈现，前两类按所选地区生成，组织机构代码无区划位；与身份证地区互不影响 |
+| 手机号码 | 11 位，内置 `phonearea.json`（31 省 / 363 市 / **53173 个真实号段**）；支持按省 / 市 / 运营商（移动 / 联通 / 电信 / 广电及虚拟运营商）筛选，从所选归属地的真实号段中随机取前 7 位再补 4 位 |
+| 银行卡号 | 内置 `banks.json`（**260 家银行 / 1709 个 BIN**）；按所选银行的真实 BIN 前缀生成，卡号长度与卡类型（借记卡 DC / 贷记卡 CC / 准贷记卡 SCC / 预付卡 PC）取自 BIN 定义，末位通过 **Luhn（MOD 10）** 校验 |
+| 数据联网更新 | 标题栏"数据更新"按钮打开数据管理窗口：可查看三类数据文件的更新时间与规模，一键从 GitHub 拉取最新行政区划、银行 BIN、手机号段并写入用户数据目录（`%APPDATA%\ZhengJianHaoGenerator\data`），不改动程序本体；下载带完整性校验与镜像回退，数据异常时不覆盖原有可用数据 |
 | 出生日期 | 年 / 月 / 日三个下拉框，也可直接手输：整串 `19900101`、`1990-1-1`、`1990年1月1日` 会自动拆分；默认随机 |
 | 年份上限 | 系统当前年份 + 10（当前为 2036） |
 | 其他 | 性别下拉框、一键重置（含清空营业执照、恢复带横线）、号码一键复制、底部滚动合规声明 |
@@ -40,7 +45,7 @@ pip install pyinstaller
 python id_generator.py
 ```
 
-需要与脚本同目录的 `pca-code.json`（行政区划）与 `app.ico`（程序图标）。
+需要与脚本同目录的 `pca-code.json`（行政区划）、`banks.json`（银行 BIN）、`phonearea.json`（手机号段）与 `app.ico`（程序图标）。
 
 ## 自行打包
 
@@ -48,18 +53,22 @@ python id_generator.py
 pyinstaller --onefile --noconsole ^
   --icon app.ico ^
   --add-data "pca-code.json;." ^
+  --add-data "banks.json;." ^
+  --add-data "phonearea.json;." ^
   --add-data "app.ico;." ^
-  --name "证件号生成器V2.6" ^
+  --name "证件号生成器V2.7" ^
   id_generator.py
 ```
 
-> 注意：`--add-data` 必须携带 `pca-code.json`，否则地区数据缺失将生成非法区县码；如需 `--specpath`，数据文件请改用绝对路径。
+> 注意：`--add-data` 必须携带 `pca-code.json`、`banks.json`、`phonearea.json`，否则地区 / 银行 / 号段数据缺失将导致对应号码无法生成；如需 `--specpath`，数据文件请改用绝对路径。
 
 ## 项目结构
 
 ```
-├── id_generator.py          # 主程序（V2.6 源码）
+├── id_generator.py          # 主程序（V2.7 源码）
 ├── pca-code.json            # 行政区划数据（省 / 市 / 区县，GB/T 2260）
+├── banks.json               # 银行卡 BIN 数据（银行名称 / BIN 前缀 / 卡类型 / 卡号长度）
+├── phonearea.json           # 手机号段归属地数据（省 / 市 / 运营商）
 ├── app.ico                  # 程序图标（16/32/48/64/128/256 多尺寸）
 ├── screenshots/             # 界面截图
 ├── .github/workflows/       # GitHub Actions 自动打包
@@ -85,6 +94,19 @@ pyinstaller --onefile --noconsole ^
 | V2.4 | 新增营业执照注册号（15 位，ISO 7064 MOD 11-2 校验）；组织机构代码改为标准校验位并支持"带横线 / 不带横线"切换 |
 | V2.5 | 新增独立"企业类号码地区"卡片：统一社会信用代码、营业执照注册号可按指定省 / 市 / 区县生成，与身份证地区互不影响 |
 | V2.6 | 将统一社会信用代码、营业执照注册号、组织机构代码整合为同一"企业类号码"区域，地区选择与三类号码同卡片呈现，界面更紧凑（窗口高度 616→512） |
+| V2.7 | 新增手机号码（按省 / 市 / 运营商从真实号段生成）与银行卡号（按银行真实 BIN + Luhn 校验）生成；新增"数据更新"窗口，行政区划 / 银行 BIN / 手机号段支持联网更新并写入用户数据目录；窗口高度 512→706 |
+
+## 数据来源与联网更新
+
+| 数据 | 来源仓库 | 内置规模 |
+| --- | --- | --- |
+| 行政区划 `pca-code.json` | [modood/Administrative-divisions-of-China](https://github.com/modood/Administrative-divisions-of-China) | 31 省 / 342 市 / 2978 个区县码 |
+| 银行 BIN `banks.json` | [conf2t/bcbc](https://github.com/conf2t/bcbc) | 260 家银行 / 1709 个 BIN |
+| 手机号段 `phonearea.json` | [ALI1416/phone2region](https://github.com/ALI1416/phone2region) | 31 省 / 363 市 / 53173 个号段 |
+
+- 程序启动时优先读取用户数据目录（`%APPDATA%\ZhengJianHaoGenerator\data`）中的同名文件，不存在时回退到打包内置数据。
+- "数据更新"窗口的"立即更新"会依次下载三类数据：手机号段使用仓库提供的压缩库 `phone2region.zdb`（约 1 MB，程序内解析），避免 20 MB 全量文本的长时间下载；下载失败自动切换镜像重试，仍失败时回退全量文本源。
+- 每次下载都会校验长度与数据结构，手机号段少于 3 万条视为不完整并放弃写入，确保现有可用数据不被不完整文件覆盖。
 
 ## 自动打包（GitHub Actions）
 
@@ -102,8 +124,8 @@ pyinstaller --onefile --noconsole ^
 发布新版本只需：
 
 ```bash
-git tag v2.6.0
-git push origin v2.6.0
+git tag v2.7.0
+git push origin v2.7.0
 ```
 
 ## 许可证
