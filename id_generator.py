@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-证件号生成器 V2.4
+证件号生成器 V2.5
 基于原作者 V1.0.0（统一社会信用代码 / 组织机构代码）扩展：
   1) 新增居民身份证号码生成（GB 11643-1999 校验）；
   2) 地区码改为按真实行政区划三级联动选择（省 / 市 / 区县，GB/T 2260）；
   3) V2.4 新增营业执照注册号（15 位，ISO 7064 MOD 11-2 校验），
-     组织机构代码可选“带横线 / 不带横线”两种输出。
+     组织机构代码可选“带横线 / 不带横线”两种输出；
+  4) V2.5 企业类号码（统一社会信用代码 / 营业执照注册号）新增独立的
+     地区三级联动，可按指定省 / 市 / 区县生成对应登记机关区划码。
 
 【用途声明】本程序生成的号码均为随机虚构，仅供软件开发测试、系统联调、
 数据脱敏演示等合法场景使用。严禁用于伪造证件、冒用他人身份、绕过实名认证
@@ -61,12 +63,19 @@ def create_organization():
     return "".join(cc)
 
 
-def create_social_credit():
-    """生成 18 位统一社会信用代码"""
+def create_social_credit(area6=""):
+    """
+    生成 18 位统一社会信用代码。
+    area6：可选的 6 位登记管理机关行政区划码（第 3~8 位）；
+           留空或非法时随机取一个省级区划码，保持随机生成的原有行为。
+    """
+    area6 = str(area6 or "").strip()
+    if len(area6) != 6 or not area6.isdigit():
+        area6 = str(random.choice(area_code))
     org_code = create_organization().replace("-", "")
     total = 0
     code = (str(random.choice(manage_code)) + str(random.choice(type_code))
-            + str(random.choice(area_code)) + org_code)
+            + area6 + org_code)
     for i in range(17):
         total = total + check_dict[code[i]] * weight_code[i]
     # 修正原版缺陷：total % 31 == 0 时 31-0=31 会触发 KeyError
@@ -351,12 +360,12 @@ for _pc, _pn, _cs in PROVINCES:
 # 让 Windows 任务栏把本程序识别为独立应用，图标取进程图标（与 exe 内嵌图标一致）
 try:
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-        "Marvis.ZhengJianHaoGenerator.V24")
+        "Marvis.ZhengJianHaoGenerator.V25")
 except Exception:
     pass
 
 window = Tk()
-window.title("证件号生成器 V2.4")
+window.title("证件号生成器 V2.5")
 
 # 统一配色 / 字体
 BG        = "#EEF2F8"    # 窗口底色
@@ -373,7 +382,7 @@ DANGER    = "#C0392B"    # 声明文字
 F_UI      = "Microsoft YaHei"
 F_MONO    = "Consolas"
 
-WW, WH = 560, 544
+WW, WH = 560, 616
 sw = window.winfo_screenwidth()
 sh = window.winfo_screenheight()
 window.geometry("%dx%d+%d+%d" % (WW, WH, (sw - WW) / 2, (sh - WH) / 2))
@@ -467,7 +476,7 @@ def about1():
     no_love.configure(bg=CARD)
     no_love.resizable(False, False)
     apply_icon(no_love)
-    Label(no_love, text="证件号生成器 V2.4.0", font=(F_UI, 12, "bold"),
+    Label(no_love, text="证件号生成器 V2.5.0", font=(F_UI, 12, "bold"),
           bg=CARD, fg=TXT).place(x=20, y=14)
     Label(no_love, text="仅供软件测试与系统联调使用", font=(F_UI, 8),
           bg=CARD, fg=SUB).place(x=20, y=42)
@@ -482,8 +491,11 @@ def about1():
                           "    出生日期为“年 / 月 / 日”三个下拉框，也可直接手工输入：\n"
                           "      可整串粘贴 19900101 / 1990-1-1 / 1990年1月1日 自动拆分；\n"
                           "      也可单独在年 / 月 / 日框内输入数字；“随机”即自动取值。\n"
-                          "    营业执照注册号 15 位，区划码跟随上方地区选择；\n"
-                          "    组织机构代码可勾选“带横线”，输出 64216828-6 或 642168286。\n"
+                          "    顶部“企业类号码地区”独立控制统一社会信用代码第 3~8 位\n"
+                          "    登记管理机关区划码、以及营业执照注册号的前 6 位区划码：\n"
+                          "      选定省 / 市 / 区县即按该地区生成；“随机”则每次随机取真实地区。\n"
+                          "    组织机构代码（GB 11714）不含行政区划位，不受地区选择影响，\n"
+                          "    可勾选“带横线”，输出 64216828-6 或 642168286。\n"
                           "    严禁用于伪造证件、冒用他人身份或绕过实名认证。\n"
                           "\n"
                           "【版本历史】\n"
@@ -504,7 +516,9 @@ def about1():
                           "          年份下拉框最大年份改为系统年份 +10 年\n"
                           "V2.3 修正：窗口与任务栏图标统一为程序图标\n"
                           "V2.4 新增：营业执照注册号（15 位，含校验位）；\n"
-                          "          组织机构代码可选“带横线 / 不带横线”两种输出")
+                          "          组织机构代码可选“带横线 / 不带横线”两种输出\n"
+                          "V2.5 新增：企业类号码独立地区选择（省 / 市 / 区县）；\n"
+                          "          统一社会信用代码、营业执照注册号可按指定地区生成")
     # 按实际排版行数自动适配窗口与文本框高度，避免版本历史被裁切
     EditText0.update_idletasks()
     info = EditText0.dlineinfo("1.0")
@@ -521,24 +535,48 @@ def about1():
     flat_btn(no_love, "确 定", no_love.destroy, 354, 72 + text_h + 16, 76, 28)
 
 
+RANDOM_TEXT = "随机"
+PROV_BY_NAME = {name: (code, children) for code, name, children in PROVINCES}
+
 # ===== 顶部标题栏 =====
 hdr = Frame(window, bg=PRIMARY)
 hdr.place(x=0, y=0, width=WW, height=62)
 Label(hdr, text="证件号生成器", font=(F_UI, 15, "bold"), bg=PRIMARY, fg="#FFFFFF").place(x=20, y=9)
-Label(hdr, text="统一社会信用代码 · 营业执照 · 组织机构代码 · 身份证号码     V2.4",
+Label(hdr, text="统一社会信用代码 · 营业执照 · 组织机构代码 · 身份证号码     V2.5",
       font=(F_UI, 8), bg=PRIMARY, fg="#C9DDF7").place(x=22, y=38)
 
+# ===== 企业类号码地区选择（统一社会信用代码 / 营业执照注册号 共用）=====
+cardArea = make_card(68, 62)
+card_title(cardArea, "企业类号码地区", "作用于统一社会信用代码 · 营业执照注册号")
+bprov_var = StringVar(value=RANDOM_TEXT)
+bcity_var = StringVar(value=RANDOM_TEXT)
+bdist_var = StringVar(value=RANDOM_TEXT)
+Label(cardArea, text="地区", font=(F_UI, 9), bg=CARD, fg=TXT).place(x=14, y=33)
+bprov_box = ttk.Combobox(cardArea, textvariable=bprov_var, state="readonly",
+                         values=[RANDOM_TEXT] + [name for _, name, _ in PROVINCES],
+                         font=(F_UI, 9))
+bprov_box.place(x=74, y=28, width=104, height=26)
+Label(cardArea, text="省", font=(F_UI, 8), bg=CARD, fg=SUB).place(x=182, y=33)
+bcity_box = ttk.Combobox(cardArea, textvariable=bcity_var, state="readonly",
+                         values=[RANDOM_TEXT], font=(F_UI, 9))
+bcity_box.place(x=196, y=28, width=104, height=26)
+Label(cardArea, text="市", font=(F_UI, 8), bg=CARD, fg=SUB).place(x=304, y=33)
+bdist_box = ttk.Combobox(cardArea, textvariable=bdist_var, state="readonly",
+                         values=[RANDOM_TEXT], font=(F_UI, 9))
+bdist_box.place(x=318, y=28, width=116, height=26)
+Label(cardArea, text="区", font=(F_UI, 8), bg=CARD, fg=SUB).place(x=438, y=33)
+
 # ===== 号码卡片：统一社会信用代码 / 营业执照 / 组织机构代码 / 身份证号码 =====
-card1 = make_card(72, 76)
-card_title(card1, "统一社会信用代码", "18 位 · GB 32100-2015")
+card1 = make_card(144, 76)
+card_title(card1, "统一社会信用代码", "18 位 · GB 32100-2015 · 区划码取上方地区")
 EditText = out_box(card1, 14, 30, 384, 32)
 
-cardBL = make_card(154, 76)
-card_title(cardBL, "营业执照注册号", "15 位 · ISO 7064 MOD 11-2")
+cardBL = make_card(226, 76)
+card_title(cardBL, "营业执照注册号", "15 位 · ISO 7064 · 区划码取上方地区")
 EditText3 = out_box(cardBL, 14, 30, 384, 32)
 
-card2 = make_card(236, 76)
-card_title(card2, "组织机构代码", "9 位 · GB 11714")
+card2 = make_card(308, 76)
+card_title(card2, "组织机构代码", "9 位 · GB 11714 · 无行政区划位")
 EditText1 = out_box(card2, 14, 30, 384, 32)
 hyphen_var = BooleanVar(value=True)
 Checkbutton(card2, text="带横线", variable=hyphen_var, bg=CARD, fg=SUB,
@@ -546,7 +584,7 @@ Checkbutton(card2, text="带横线", variable=hyphen_var, bg=CARD, fg=SUB,
             bd=0, highlightthickness=0, font=(F_UI, 8), cursor="hand2"
             ).place(x=372, y=4)
 
-card3 = make_card(318, 184)
+card3 = make_card(390, 184)
 card_title(card3, "身份证号码", "18 位 · GB 11643-1999，含校验位")
 EditText2 = out_box(card3, 14, 30, 384, 32)
 
@@ -572,8 +610,8 @@ def deleteValue4():
 
 
 def printtext1():
-    """三证合一文本框"""
-    EditText.insert(0.0, create_social_credit())
+    """三证合一文本框：区划码跟随企业类号码地区选择"""
+    EditText.insert(0.0, create_social_credit(biz_area()))
 
 
 def printtext2():
@@ -595,15 +633,14 @@ def printtext3():
 
 
 def printtext4():
-    """营业执照注册号文本框：登记机关区划码跟随上方地区选择"""
-    EditText3.insert(0.0, create_business_license(current_area()))
+    """营业执照注册号文本框：登记机关区划码跟随企业类号码地区选择"""
+    EditText3.insert(0.0, create_business_license(biz_area()))
 
 
 Bu1 = flat_btn(card1, "生 成", (lambda: [deleteValue1(), printtext1()]), 410, 30, 108, 32)
 Bu4 = flat_btn(cardBL, "生 成", (lambda: [deleteValue4(), printtext4()]), 410, 30, 108, 32)
 Bu2 = flat_btn(card2, "生 成", (lambda: [deleteValue2(), printtext2()]), 410, 30, 108, 32)
 Bu3 = flat_btn(card3, "生 成", (lambda: [deleteValue3(), printtext3()]), 410, 30, 108, 32)
-RANDOM_TEXT = "随机"
 prov_var = StringVar(value=RANDOM_TEXT)
 city_var = StringVar(value=RANDOM_TEXT)
 dist_var = StringVar(value=RANDOM_TEXT)
@@ -612,8 +649,6 @@ year_var = StringVar(value=RANDOM_TEXT)
 month_var = StringVar(value=RANDOM_TEXT)
 day_var = StringVar(value=RANDOM_TEXT)
 sex_var = StringVar(value="随机")
-
-PROV_BY_NAME = {name: (code, children) for code, name, children in PROVINCES}
 
 # 号码框与下方参数之间的分隔线（同一卡片内分区）
 Frame(card3, bg=CARD_BD).place(x=14, y=70, width=504, height=1)
@@ -656,15 +691,12 @@ Label(card3, text="性别", font=(F_UI, 9), bg=CARD, fg=TXT).place(x=14, y=151)
 sex_box = ttk.Combobox(card3, textvariable=sex_var, state="readonly",
                        values=["随机", "男", "女"], font=(F_UI, 9))
 sex_box.place(x=74, y=146, width=104, height=26)
-def current_area():
+def _area_of(prov, city, dist):
     """
-    按当前三级下拉选择即时计算 6 位地址码并返回。
+    按一组三级下拉选择即时计算 6 位地址码并返回。
     三级均为“随机”时，每次生成都会重新从真实区县中抽取一个，
     因此连续生成会出现不同的真实地区码，而不是固定同一个。
     """
-    prov = prov_var.get()
-    city = city_var.get()
-    dist = dist_var.get()
     pcode, children = (PROV_BY_NAME.get(prov, ("", [])))
     ccode, dchildren = ("", [])
     for c in children:
@@ -679,6 +711,16 @@ def current_area():
     return build_area6(pcode if prov != RANDOM_TEXT else "",
                        ccode if city != RANDOM_TEXT else "",
                        dcode)
+
+
+def current_area():
+    """身份证地区：按身份证卡片的三级下拉即时计算 6 位地址码"""
+    return _area_of(prov_var.get(), city_var.get(), dist_var.get())
+
+
+def biz_area():
+    """企业类号码地区：按企业类号码地区卡片的三级下拉即时计算 6 位地址码"""
+    return _area_of(bprov_var.get(), bcity_var.get(), bdist_var.get())
 
 
 def refresh_area(*_):
@@ -853,8 +895,35 @@ dist_box.bind("<<ComboboxSelected>>", refresh_area)
 
 
 
+# ---------------- 企业类号码地区：省 / 市 / 区县 三级联动 ----------------
+def on_bprov_change(*_):
+    """省变化：刷新市候选，市 / 区复位为“随机”"""
+    children = PROV_BY_NAME.get(bprov_var.get(), ("", []))[1]
+    bcity_box["values"] = [RANDOM_TEXT] + [c["name"] for c in children]
+    bcity_var.set(RANDOM_TEXT)
+    bdist_box["values"] = [RANDOM_TEXT]
+    bdist_var.set(RANDOM_TEXT)
+
+
+def on_bcity_change(*_):
+    """市变化：刷新区县候选，区复位为“随机”"""
+    children = PROV_BY_NAME.get(bprov_var.get(), ("", []))[1]
+    dchildren = []
+    for c in children:
+        if c["name"] == bcity_var.get():
+            dchildren = c.get("children") or []
+            break
+    bdist_box["values"] = [RANDOM_TEXT] + [d["name"] for d in dchildren]
+    bdist_var.set(RANDOM_TEXT)
+
+
+bprov_box.bind("<<ComboboxSelected>>", on_bprov_change)
+bcity_box.bind("<<ComboboxSelected>>", on_bcity_change)
+
+
+
 def reset_all():
-    """重置：清空四个号码框，生日 / 性别 / 地区恢复随机"""
+    """重置：清空四个号码框，生日 / 性别 / 两类地区恢复随机"""
     deleteValue1()
     deleteValue2()
     deleteValue3()
@@ -867,6 +936,8 @@ def reset_all():
     sex_var.set("随机")
     prov_var.set(RANDOM_TEXT)
     on_prov_change()
+    bprov_var.set(RANDOM_TEXT)
+    on_bprov_change()
 
 
 # 标题栏右侧按钮
@@ -876,9 +947,9 @@ flat_btn(hdr, "重 置", reset_all, 476, 16, 70, 30, bg=HDR_BTN, hover=HDR_BTN_H
 # ---------------- 底部声明：滚动字幕 ----------------
 TIP_TEXT = ("【声明】本工具生成的号码均为随机虚构，仅供软件测试与系统联调使用。"
             "严禁用于伪造证件、冒用他人身份或绕过实名认证，违者责任自负。")
-Frame(window, bg=CARD_BD).place(x=14, y=508, width=532, height=1)
+Frame(window, bg=CARD_BD).place(x=14, y=580, width=532, height=1)
 tip_canvas = Canvas(window, height=26, bg=BG, highlightthickness=0, bd=0)
-tip_canvas.place(x=0, y=512, width=WW, height=26)
+tip_canvas.place(x=0, y=584, width=WW, height=26)
 tip_item = tip_canvas.create_text(WW, 13, text=TIP_TEXT, anchor="w",
                                   font=(F_UI, 8), fill=DANGER)
 tip_paused = [False]
