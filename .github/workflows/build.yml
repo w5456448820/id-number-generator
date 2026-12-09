@@ -41,6 +41,8 @@ jobs:
           python -m PyInstaller --noconfirm --clean --onefile --noconsole `
             --icon app.ico `
             --add-data "pca-code.json;." `
+            --add-data "banks.json;." `
+            --add-data "phonearea.json;." `
             --add-data "app.ico;." `
             --name $name `
             id_generator.py

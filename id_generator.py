@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-证件号生成器 V2.7
+证件号生成器 V2.8
 基于原作者 V1.0.0（统一社会信用代码 / 组织机构代码）扩展：
   1) 新增居民身份证号码生成（GB 11643-1999 校验）；
   2) 地区码改为按真实行政区划三级联动选择（省 / 市 / 区县，GB/T 2260）；
@@ -12,7 +12,13 @@
      “企业类号码”区域，地区选择与三类号码同卡片呈现，界面更紧凑；
   6) V2.7 新增手机号码（按号段归属地选择省 / 市 / 运营商）与银行卡号
      （按银行 BIN 前缀 + Luhn 校验）生成；地区、银行、手机号段数据
-     均支持联网更新，更新结果写入用户数据目录，不修改程序本体。
+     均支持联网更新，更新结果写入用户数据目录，不修改程序本体；
+  7) V2.8 界面按系统 DPI 自动缩放，修复 100% / 125% / 150% / 200%
+     缩放下标题、标签、下拉框与按钮相互遮挡的问题；银行卡「银行」字段
+     改为可手输的模糊搜索控件（中文名 / 银行代码 / 拼音首字母）；运行时
+     数据目录改为程序目录下 temp，退出自动清理、异常残留下次启动清理；
+     行政区划数据改由国家民政部官网下载解析，手机号段与银行卡 BIN 保留
+     第三方源并在界面明确标注「非官方来源」。
 
 【用途声明】本程序生成的号码均为随机虚构，仅供软件开发测试、系统联调、
 数据脱敏演示等合法场景使用。严禁用于伪造证件、冒用他人身份、绕过实名认证
@@ -24,6 +30,8 @@ import sys
 import json
 import random
 import ctypes
+import shutil
+import tempfile
 import threading
 import io
 import time
@@ -312,20 +320,88 @@ def resource_path(rel):
 
 APP_NAME = "ZhengJianHaoGenerator"
 
+# ===== V2.8 运行时数据目录 =====
+# 数据不再写入 %APPDATA%，改为程序所在目录下 temp\data；
+# 正常退出时删除整个 temp，进程异常退出的残留由下次启动清理。
+RUNTIME_ROOT = ""      # 运行时临时根目录（程序目录\temp，或退化目录）
+DATA_DIR = ""          # 实际数据目录（RUNTIME_ROOT\data）
 
-def user_data_dir():
-    """联网更新后的数据目录：%APPDATA%\\ZhengJianHaoGenerator\\data"""
-    base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    d = os.path.join(base, APP_NAME, "data")
+
+def program_dir():
+    """程序所在目录：打包后为 exe 目录，源码运行时为脚本目录"""
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def _dir_writable(d):
+    """探测目录是否可写（不存在则尝试创建）"""
     try:
         os.makedirs(d, exist_ok=True)
+        probe = os.path.join(d, ".write_test")
+        with open(probe, "w", encoding="utf-8") as f:
+            f.write("1")
+        os.remove(probe)
+        return True
+    except Exception:
+        return False
+
+
+def _rmtree(path):
+    """静默删除目录树（失败不抛异常）"""
+    try:
+        shutil.rmtree(path, ignore_errors=True)
     except Exception:
         pass
-    return d
+
+
+def init_runtime_dir():
+    """
+    启动时初始化运行时数据目录，并清理上次进程残留：
+      1) 优先 程序目录\temp\data；
+      2) 程序目录不可写（如放在 Program Files）时退化到
+         %LOCALAPPDATA%\Temp\ZhengJianHaoGenerator\data；
+    每次启动都先清空旧 data 目录，避免沿用上次异常退出的残留数据。
+    """
+    global RUNTIME_ROOT, DATA_DIR
+    root = os.path.join(program_dir(), "temp")
+    if not _dir_writable(root):
+        root = os.path.join(os.environ.get("LOCALAPPDATA")
+                            or os.path.expanduser("~"), "Temp", APP_NAME)
+        if not _dir_writable(root):
+            root = os.path.join(tempfile.gettempdir(), APP_NAME)
+            _dir_writable(root)
+    data = os.path.join(root, "data")
+    if os.path.isdir(data):
+        _rmtree(data)                      # 上次异常退出的残留
+    try:
+        os.makedirs(data, exist_ok=True)
+    except Exception:
+        pass
+    RUNTIME_ROOT, DATA_DIR = root, data
+    return data
+
+
+def cleanup_runtime_dir():
+    """正常退出：删除 data 与整个 temp 运行时目录（目录混有用户文件则保留）"""
+    try:
+        if DATA_DIR and os.path.isdir(DATA_DIR):
+            _rmtree(DATA_DIR)
+        if RUNTIME_ROOT and os.path.isdir(RUNTIME_ROOT):
+            os.rmdir(RUNTIME_ROOT)         # 仅空目录可删，非空时自动跳过
+    except Exception:
+        pass
+
+
+def user_data_dir():
+    """运行时数据目录（V2.8：程序目录 temp\data，退出自动清理）"""
+    if not DATA_DIR:
+        init_runtime_dir()
+    return DATA_DIR
 
 
 def data_path(name):
-    """数据文件查找顺序：用户更新目录 -> 打包内置资源 -> 源码目录"""
+    """数据文件查找顺序：运行时数据目录 -> 打包内置资源 -> 源码目录"""
     up = os.path.join(user_data_dir(), name)
     if os.path.exists(up):
         return up
@@ -348,8 +424,8 @@ def load_districts():
 def normalize_districts(raw):
     """
     规整行政数据：只保留合法的 6 位区县码作为身份证地址码。
-    东莞、中山等不设区的地级市，原始数据下挂的是 9 位街道码（如 441900003），
-    这类不能作为身份证地址码，统一替换为“市本级”选项（市码 + 00，即 441900）。
+    东莞、中山、三沙、儋州、嘉峪关等不设区的地级市没有 6 位区县码，
+    统一补一个“市本级”选项（市码 + 00，如 441900），保证这些市仍可选中。
     """
     out = []
     for p in raw:
@@ -365,11 +441,104 @@ def normalize_districts(raw):
             valid = [d for d in raw_children
                      if len(str(d.get("code", ""))) == 6 and str(d.get("code")).isdigit()]
             dists = []
-            if len(valid) != len(raw_children):
+            if not valid or len(valid) != len(raw_children):
                 dists.append({"code": ccode + "00", "name": "（市本级）" + c.get("name", "")})
             dists.extend({"code": d["code"], "name": d["name"]} for d in valid)
             cities.append({"code": ccode, "name": c.get("name", ""), "children": dists})
         out.append({"code": pcode, "name": p.get("name", ""), "children": cities})
+    return out
+
+
+# ---------------- 行政区划数据：国家民政部官网（官方来源） ----------------
+# 页面为两列表格：6 位行政区划代码 + 单位名称，按码长 2 / 4 / 6 构建省-市-县三级。
+MCA_URL = "https://www.mca.gov.cn/mzsj/xzqh/2023/202301xzqh.html"
+MCA_SOURCE = "中华人民共和国民政部官网"
+MCA_SOURCE_DETAIL = "民政部《中华人民共和国县以上行政区划代码》（2023 年版）"
+
+# 直辖市 / 省直辖县级行政区划在民政部数据中若缺少 4 位市级记录，
+# 则按 6 位码前 4 位合成市级节点，名称与既有 pca-code.json 保持一致。
+DIRECT_CITY_NAMES = {
+    "1101": "市辖区", "1102": "县",
+    "1201": "市辖区", "1202": "县",
+    "3101": "市辖区", "3102": "县",
+    "5001": "市辖区", "5002": "县",
+    "4190": "省直辖县级行政区划",
+    "4290": "省直辖县级行政区划",
+    "4690": "省直辖县级行政区划",
+    "6590": "自治区直辖县级行政区划",
+}
+
+
+def _clean_cell(cell):
+    """把表格单元格清洗为纯文本（去标签、去空白、去星号标注）"""
+    t = re.sub(r"(?is)<[^>]+>", "", cell)
+    t = (t.replace("&nbsp;", " ").replace("&#160;", " ")
+          .replace("\u3000", " ").replace("\xa0", " ")
+          .replace("&amp;", "&"))
+    return t.strip().strip("*").strip()
+
+
+def parse_mca_html(html):
+    """
+    解析民政部页面，返回三张映射表：
+      prov {2位省级码: 名称} / city {4位市级码: 名称} / dist {6位区县码: 名称}
+    """
+    prov, city, dist = {}, {}, {}
+    for row in re.findall(r"(?is)<tr[^>]*>(.*?)</tr>", html or ""):
+        cells = [_clean_cell(c) for c in re.findall(r"(?is)<t[dh][^>]*>(.*?)</t[dh]>", row)]
+        cells = [c for c in cells if c]
+        if len(cells) < 2:
+            continue
+        m = re.fullmatch(r"(\d{6})", cells[0].replace(" ", ""))
+        if not m:
+            continue
+        code, name = m.group(1), cells[1]
+        if not name:
+            continue
+        if code.endswith("0000"):
+            prov[code[:2]] = name
+        elif code.endswith("00"):
+            city[code[:4]] = name
+        else:
+            dist[code] = name
+    return prov, city, dist
+
+
+def build_pca_from_mca(html):
+    """
+    把民政部两列数据组装为与 pca-code.json 完全一致的三级结构：
+      [{"code": "11", "name": "北京市", "children": [{"code": "1101", ...}]}]
+    仅保留存在合法 6 位区县码的省级节点（台港澳无大陆 6 位区县码，
+    不能作为身份证地址码，自动跳过）。
+    """
+    prov, city, dist = parse_mca_html(html)
+    if not prov or not dist:
+        raise RuntimeError("民政部页面解析为空，页面结构可能已调整")
+    out = []
+    for pcode in sorted(prov):
+        city_nodes = []
+        for ccode in sorted([c for c in city if c[:2] == pcode]):
+            subs = sorted([d for d in dist if d[:4] == ccode])
+            # 东莞、中山、三沙、儋州、嘉峪关等不设区的地级市没有 6 位区县码，
+            # 仍保留市级节点，由 normalize_districts 补「市本级」（市码 + 00）。
+            city_nodes.append({"code": ccode, "name": city[ccode],
+                               "children": [{"code": d, "name": dist[d]} for d in subs]})
+        groups = {}
+        for d in sorted([x for x in dist if x[:2] == pcode and x[:4] not in city]):
+            groups.setdefault(d[:4], []).append(d)
+        for gcode in sorted(groups):
+            gname = DIRECT_CITY_NAMES.get(gcode)
+            if not gname:
+                gname = ("市辖区" if pcode in ("11", "12", "31", "50")
+                         else "省直辖县级行政区划")
+            city_nodes.append({"code": gcode, "name": gname,
+                               "children": [{"code": d, "name": dist[d]}
+                                            for d in groups[gcode]]})
+        if not city_nodes:
+            continue
+        out.append({"code": pcode, "name": prov[pcode], "children": city_nodes})
+    if len(out) < 25:
+        raise RuntimeError("解析到的省级行政区数量异常：%d 个" % len(out))
     return out
 
 
@@ -433,7 +602,9 @@ def build_banks(bin_csv, name_csv):
             continue
         item = table.setdefault(bank, {"name": names.get(bank, bank), "bins": []})
         item["bins"].append([bin6, typ, int(ln)])
-    return {"meta": {"updated": date.today().isoformat(), "source": "conf2t/bcbc"},
+    return {"meta": {"updated": date.today().isoformat(), "source": "conf2t/bcbc",
+                     "source_label": "GitHub 开源库 conf2t/bcbc（第三方）",
+                     "official": False},
             "banks": [{"code": k, "name": v["name"], "bins": v["bins"]} for k, v in table.items()]}
 
 
@@ -485,7 +656,9 @@ def build_phone(txt):
             segs.append(parts[0])
     total = sum(len(v) for p in per.values() for c in p.values() for v in c.values())
     return {"meta": {"updated": date.today().isoformat(),
-                     "source": "ALI1416/phone2region", "segments": total},
+                     "source": "ALI1416/phone2region",
+                     "source_label": "GitHub 开源库 ALI1416/phone2region（第三方）",
+                     "official": False, "segments": total},
             "data": per}
 
 
@@ -560,7 +733,9 @@ def build_phone_zdb(raw):
     if not per or not total:
         raise RuntimeError("手机号段库解析为空")
     return {"meta": {"updated": date.today().isoformat(),
-                     "source": "ALI1416/phone2region", "segments": total},
+                     "source": "ALI1416/phone2region",
+                     "source_label": "GitHub 开源库 ALI1416/phone2region（第三方）",
+                     "official": False, "segments": total},
             "data": per}
 
 
@@ -571,6 +746,9 @@ def reload_phone():
     data = raw.get("data") if isinstance(raw, dict) else None
     PHONE_DATA = data if isinstance(data, dict) else {}
 
+
+# V2.8：启动即初始化运行时数据目录（程序目录 temp\data），顺带清理上次异常退出的残留
+init_runtime_dir()
 
 reload_regions()
 reload_banks()
@@ -649,14 +827,53 @@ def create_phone(prov="", city="", isp=""):
 # 让 Windows 任务栏把本程序识别为独立应用，图标取进程图标（与 exe 内嵌图标一致）
 try:
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-        "Marvis.ZhengJianHaoGenerator.V27")
+        "Marvis.ZhengJianHaoGenerator.V28")
 except Exception:
     pass
 
-window = Tk()
-window.title("证件号生成器 V2.7")
 
-# 统一配色 / 字体
+def _enable_dpi_awareness():
+    """声明进程 DPI 感知，避免系统位图拉伸导致界面文字发虚"""
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        return
+    except Exception:
+        pass
+    try:
+        ctypes.windll.user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+
+def _get_dpi_scale():
+    """读取系统缩放比例（100% = 1.0，125% = 1.25，150% = 1.5，200% = 2.0）"""
+    ov = os.environ.get("ZJH_DPI_SCALE")          # 调试用：强制指定缩放比例
+    if ov:
+        try:
+            return max(0.5, min(4.0, float(ov)))
+        except Exception:
+            pass
+    try:
+        dpi = ctypes.windll.user32.GetDpiForSystem()
+        if dpi and dpi > 0:
+            return dpi / 96.0
+    except Exception:
+        pass
+    try:
+        hdc = ctypes.windll.user32.GetDC(0)
+        dpi = ctypes.windll.gdi32.GetDeviceCaps(hdc, 88)      # LOGPIXELSX
+        ctypes.windll.user32.ReleaseDC(0, hdc)
+        if dpi:
+            return dpi / 96.0
+    except Exception:
+        pass
+    return 1.0
+
+
+_enable_dpi_awareness()
+DPI_SCALE = _get_dpi_scale()
+
+# 统一配色
 BG        = "#EEF2F8"    # 窗口底色
 CARD      = "#FFFFFF"    # 卡片底色
 CARD_BD   = "#D8E0EC"    # 卡片描边
@@ -665,123 +882,151 @@ PRIMARY   = "#2F6FD0"    # 主色
 PRIMARY_D = "#2559A8"    # 主色悬停
 HDR_BTN   = "#4E88DC"    # 标题栏按钮
 HDR_BTN_H = "#3C74C8"
-TXT       = "#2C3E50"    # 主文字
-SUB       = "#7A8899"    # 次要文字
-DANGER    = "#C0392B"    # 声明文字
+TXT       = "#1F2A38"    # 正文
+SUB       = "#6B7C90"    # 次要文字
 F_UI      = "Microsoft YaHei"
 F_MONO    = "Consolas"
+DANGER    = "#C0392B"
+SUCCESS   = "#1F7A4D"
 
-WW, WH = 560, 706
-sw = window.winfo_screenwidth()
-sh = window.winfo_screenheight()
-window.geometry("%dx%d+%d+%d" % (WW, WH, (sw - WW) / 2, (sh - WH) / 2))
+window = Tk()
+try:
+    _scr_w = window.winfo_screenwidth()
+    _scr_h = window.winfo_screenheight()
+except Exception:
+    _scr_w, _scr_h = 1920, 1080
+
+# S：最终布局缩放系数。按系统 DPI 放大；屏幕高度不足时按高度收缩，
+# 保证 560x718 的基准窗口在 1366x768 加 150% 等组合下也能完整显示。
+S = min(DPI_SCALE, max(0.80, (_scr_h - 96) / 718.0))
+S = max(0.80, S)
+
+
+def sp(v):
+    """缩放布局坐标与尺寸（基准像素 -> 实际像素）"""
+    return int(round(v * S))
+
+
+def FS(size):
+    """缩放字号：返回负值像素字号，保证不同 DPI 下字形与布局同步变化"""
+    return -max(7, int(round(size * S * 96.0 / 72.0)))
+
+
+WW, WH = sp(560), sp(718)
+window.title("证件号生成器 V2.8")
+window.geometry("%dx%d+%d+%d" % (WW, WH,
+                                 max(0, (_scr_w - WW) // 2),
+                                 max(0, (_scr_h - WH) // 3)))
 window.resizable(False, False)
 window.configure(bg=BG)
 
-# 窗口图标：统一使用程序图标 app.ico（标题栏 / 任务栏 / Alt+Tab 一致）
-_icon = resource_path("app.ico")
-
 
 def apply_icon(win):
-    if not _icon or not os.path.exists(_icon):
-        return
+    """套用程序图标（文件缺失则忽略）"""
     try:
-        win.iconbitmap(default=_icon)
-    except TclError:
-        try:
-            win.iconbitmap(_icon)
-        except TclError:
-            pass
+        ico = resource_path("app.ico")
+        if os.path.exists(ico):
+            win.iconbitmap(ico)
+    except Exception:
+        pass
 
 
 apply_icon(window)
 
-# 下拉框风格：扁平、圆润、与整体配色统一
+# ttk 控件样式：字号随布局缩放，边框跟随配色
 style = ttk.Style(window)
 try:
     style.theme_use("clam")
-except TclError:
+except Exception:
     pass
-style.configure("TCombobox", fieldbackground="#F7FAFD", background=CARD, foreground=TXT,
+style.configure("TCombobox",
+                fieldbackground="#F7FAFD", background=CARD, foreground=TXT,
                 bordercolor=CARD_BD, lightcolor=CARD_BD, darkcolor=CARD_BD,
-                arrowcolor="#8496A8", arrowsize=12, padding=4, relief="flat",
-                selectbackground="#F7FAFD", selectforeground=TXT)
+                arrowcolor=SUB, padding=sp(2))
 style.map("TCombobox",
-          fieldbackground=[("readonly", "#F7FAFD"), ("disabled", "#F0F2F6")],
-          selectbackground=[("readonly", "#F7FAFD")],
-          selectforeground=[("readonly", TXT)],
-          bordercolor=[("focus", "#9BC0EE"), ("hover", "#B8CFEC")])
+          fieldbackground=[("readonly", "#F7FAFD")],
+          foreground=[("readonly", TXT)],
+          bordercolor=[("focus", PRIMARY)])
 window.option_add("*TCombobox*Listbox.background", CARD)
 window.option_add("*TCombobox*Listbox.foreground", TXT)
 window.option_add("*TCombobox*Listbox.selectBackground", PRIMARY)
 window.option_add("*TCombobox*Listbox.selectForeground", "#FFFFFF")
-window.option_add("*TCombobox*Listbox.font", (F_UI, 9))
+window.option_add("*TCombobox*Listbox.font", (F_UI, FS(9)))
 
 
 def make_card(y, h, accent=PRIMARY):
-    """白底卡片：底部浅色投影 + 1px 描边 + 左侧色条"""
-    Frame(window, bg=SHADOW).place(x=15, y=y + 2, width=532, height=h)
-    body = Frame(window, bg=CARD, highlightbackground=CARD_BD, highlightthickness=1)
-    body.place(x=14, y=y, width=532, height=h)
-    Frame(body, bg=accent).place(x=1, y=1, width=4, height=h - 2)
-    return body
-
-
-def flat_btn(parent, text, cmd, x, y, w, h, bg=PRIMARY, hover=PRIMARY_D, font=None):
-    """扁平按钮，鼠标悬停变色"""
-    b = Button(parent, text=text, command=cmd, bg=bg, fg="#FFFFFF",
-               activebackground=hover, activeforeground="#FFFFFF",
-               relief="flat", bd=0, highlightthickness=0, cursor="hand2",
-               font=font or (F_UI, 9, "bold"))
-    b.place(x=x, y=y, width=w, height=h)
-    b.bind("<Enter>", lambda e: b.configure(bg=hover))
-    b.bind("<Leave>", lambda e: b.configure(bg=bg))
-    return b
-
-
-def out_box(parent, x, y, w, h):
-    """号码展示框：浅底色 + 等宽字体，便于逐位核对"""
-    holder = Frame(parent, bg="#F7FAFD", highlightbackground=CARD_BD, highlightthickness=1)
-    holder.place(x=x, y=y, width=w, height=h)
-    t = Text(holder, bd=0, highlightthickness=0, bg="#F7FAFD", fg="#1B2B3A",
-             font=(F_MONO, 12), padx=9, pady=4, wrap="none", cursor="xterm")
-    t.place(x=0, y=0, width=w - 2, height=h - 2)
-    return t
+    """创建白色卡片：投影层 + 卡片本体 + 左侧强调条"""
+    Frame(window, bg=SHADOW).place(x=sp(14), y=sp(y) + sp(2),
+                                   width=sp(532), height=sp(h))
+    card = Frame(window, bg=CARD, highlightbackground=CARD_BD, highlightthickness=1)
+    card.place(x=sp(14), y=sp(y), width=sp(532), height=sp(h))
+    Frame(card, bg=accent).place(x=0, y=0, width=sp(4), height=sp(h))
+    return card
 
 
 def card_title(parent, title, note):
-    """卡片标题：主标题 + 灰色规格说明"""
-    row = Frame(parent, bg=CARD)
-    row.place(x=14, y=8)
-    Label(row, text=title, font=(F_UI, 9, "bold"), bg=CARD, fg=TXT).pack(side=LEFT)
-    Label(row, text=note, font=(F_UI, 7), bg=CARD, fg=SUB).pack(side=LEFT, padx=(8, 0), pady=(2, 0))
+    """卡片标题行：标题 + 右侧说明（说明固定右移，避免与标题重叠）"""
+    Label(parent, text=title, font=(F_UI, FS(10), "bold"), bg=CARD, fg=TXT
+          ).place(x=sp(16), y=sp(7))
+    Label(parent, text=note, font=(F_UI, FS(7)), bg=CARD, fg=SUB
+          ).place(x=sp(116), y=sp(10))
 
+
+def flat_btn(parent, text, cmd, x, y, w, h, bg=PRIMARY, hover=PRIMARY_D, font=None):
+    """扁平按钮（Label 实现，无系统边框，尺寸完全可控）"""
+    lbl = Label(parent, text=text, font=font or (F_UI, FS(9)), bg=bg, fg="#FFFFFF",
+                cursor="hand2", bd=0)
+    lbl.place(x=sp(x), y=sp(y), width=sp(w), height=sp(h))
+    lbl.bind("<Button-1>", lambda e: cmd())
+    lbl.bind("<Enter>", lambda e: lbl.configure(bg=hover))
+    lbl.bind("<Leave>", lambda e: lbl.configure(bg=bg))
+    return lbl
+
+
+def out_box(parent, x, y, w, h):
+    """结果输出框"""
+    box = Text(parent, font=(F_MONO, FS(9)), bg="#F7FAFD", fg=TXT, bd=0,
+               highlightthickness=1, highlightbackground=CARD_BD,
+               highlightcolor=PRIMARY, wrap="none",
+               padx=sp(6), pady=sp(4))
+    box.place(x=sp(x), y=sp(y), width=sp(w), height=sp(h))
+    return box
+
+
+def make_combo(parent, var, values, x, y, w, h=28, readonly=True):
+    """统一样式的下拉框"""
+    cb = ttk.Combobox(parent, textvariable=var, values=values,
+                      state="readonly" if readonly else "normal",
+                      font=(F_UI, FS(9)))
+    cb.place(x=sp(x), y=sp(y), width=sp(w), height=sp(h))
+    return cb
 
 
 # ---------------- 数据来源与联网更新 ----------------
 def _http_get(url, timeout=180):
-    """下载整份文件；与 Content-Length 不符视为下载不完整，直接报错重试"""
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 " + APP_NAME})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        expect = r.headers.get("Content-Length")
-        buf = []
-        while True:
-            chunk = r.read(1 << 16)
-            if not chunk:
-                break
-            buf.append(chunk)
-        raw = b"".join(buf)
-    if expect and str(expect).isdigit() and len(raw) != int(expect):
-        raise RuntimeError("下载不完整（%d/%s 字节）" % (len(raw), expect))
-    if not raw:
-        raise RuntimeError("下载内容为空")
-    return raw
+    """带 UA 的 HTTP GET（部分站点会拒绝默认 Python UA）"""
+    req = urllib.request.Request(url, headers={
+        "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                       "AppleWebKit/537.36 (KHTML, like Gecko) "
+                       "ZhengJianHaoGenerator/2.8"),
+        "Accept": "*/*",
+        "Accept-Language": "zh-CN,zh;q=0.9",
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
 
 
-GH_MIRRORS = ["https://raw.githubusercontent.com/%s",
+# 第三方数据下载：GitHub raw 直连失败时依次尝试公共镜像
+GH_MIRRORS = ("https://raw.githubusercontent.com/%s",
               "https://ghproxy.net/https://raw.githubusercontent.com/%s",
               "https://gh-proxy.com/https://raw.githubusercontent.com/%s",
-              "https://raw.gitmirror.com/%s"]
+              "https://raw.gitmirror.com/%s")
+
+# 第三方（非官方）数据文件路径
+BANKS_BIN_PATH = "conf2t/bcbc/master/data/bin.csv"
+BANKS_NAME_PATH = "conf2t/bcbc/master/data/name.csv"
+PHONE_TXT_PATH = "ALI1416/phone2region/master/data/phone2region.txt"
+PHONE_ZDB_PATH = "ALI1416/phone2region/master/data/phone2region.zdb"
 
 
 def _gh_get(path, timeout=300):
@@ -790,396 +1035,641 @@ def _gh_get(path, timeout=300):
     for tpl in GH_MIRRORS:
         try:
             return _http_get(tpl % path, timeout)
-        except Exception as e:
+        except Exception as e:      # 当前源不可用则换下一个
             last = e
     raise RuntimeError("网络下载失败（%s）" % last)
 
 
-PCA_PATH = "modood/Administrative-divisions-of-China/master/dist/pca-code.json"
-BANKS_BIN_PATH = "conf2t/bcbc/master/data/bin.csv"
-BANKS_NAME_PATH = "conf2t/bcbc/master/data/name.csv"
-PHONE_TXT_PATH = "ALI1416/phone2region/master/data/phone2region.txt"
-PHONE_ZDB_PATH = "ALI1416/phone2region/master/data/phone2region.zdb"
+def _write_json(target, name, obj):
+    """把数据写入运行时数据目录"""
+    p = os.path.join(target, name)
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+    return p
 
 
-def do_update(notify):
-    """联网更新地区 / 银行 / 手机号段数据，写入用户数据目录；notify 回报进度"""
-    d = user_data_dir()
-    done = []
-
-    notify("正在下载行政区划数据…")
-    raw = _gh_get(PCA_PATH, 120)
-    data = json.loads(raw.decode("utf-8"))
-    if not (isinstance(data, list) and data and isinstance(data[0], dict) and "code" in data[0]):
-        raise RuntimeError("行政区划数据格式异常，已放弃本次更新")
-    with open(os.path.join(d, "pca-code.json"), "wb") as f:
-        f.write(raw)
-    done.append("地区")
-
-    notify("正在下载银行卡 BIN 数据…")
-    banks = build_banks(_gh_get(BANKS_BIN_PATH, 120).decode("utf-8-sig"),
-                        _gh_get(BANKS_NAME_PATH, 120).decode("utf-8-sig"))
-    if not banks["banks"]:
-        raise RuntimeError("银行卡 BIN 数据为空，已放弃本次更新")
-    with open(os.path.join(d, "banks.json"), "w", encoding="utf-8") as f:
-        json.dump(banks, f, ensure_ascii=False, separators=(",", ":"))
-    done.append("银行")
-
-    notify("正在下载手机号段数据（约 1MB）…")
-    phone, why = None, ""
-    for attempt in (1, 2):
-        try:
-            phone = build_phone_zdb(_gh_get(PHONE_ZDB_PATH, 180))
-            break
-        except Exception as e:
-            phone = None
-            why = "%s" % e
-            if attempt == 1:
-                notify("压缩号段库下载失败（%s），重试中…" % why)
-    if not phone or not phone.get("data"):
-        notify("压缩号段库不可用（%s），改为下载完整号段库（约 20MB，请稍候）…" % why)
-        phone = build_phone(_gh_get(PHONE_TXT_PATH, 1800).decode("utf-8"))
-    seg_n = phone["meta"].get("segments") if isinstance(phone.get("meta"), dict) else 0
-    if not phone.get("data") or (seg_n or 0) < 30000:
-        raise RuntimeError("手机号段数据不完整（%s 段），已放弃本次更新，原数据保持不变" % (seg_n or 0))
-    with open(os.path.join(d, "phonearea.json"), "w", encoding="utf-8") as f:
-        json.dump(phone, f, ensure_ascii=False, separators=(",", ":"))
-    done.append("手机号段")
-    return done
-
-
-def apply_data_reload():
-    """更新完成后重新加载数据并刷新各下拉框"""
-    reload_regions()
-    reload_banks()
-    reload_phone()
-    pnames = [RANDOM_TEXT] + [name for _c, name, _s in PROVINCES]
-    prov_box["values"] = pnames
-    bprov_box["values"] = pnames
-    prov_var.set(RANDOM_TEXT)
-    on_prov_change()
-    bprov_var.set(RANDOM_TEXT)
-    on_bprov_change()
-    phone_prov_box["values"] = [RANDOM_TEXT] + list(PHONE_DATA.keys())
-    phone_prov_var.set(RANDOM_TEXT)
-    on_phone_prov_change()
-    bank_box["values"] = [RANDOM_TEXT] + [b["name"] for b in BANKS]
-    bank_var.set(RANDOM_TEXT)
-
-
-def data_manager():
-    """数据来源与联网更新窗口"""
-    win = Toplevel(window)
-    win.title("数据来源与联网更新")
-    win.configure(bg=CARD)
-    win.resizable(False, False)
-    try:
-        apply_icon(win)
-    except Exception:
-        pass
-    W2, H2 = 536, 300
-    win.geometry("%dx%d+%d+%d" % (W2, H2, (sw - W2) / 2, (sh - H2) / 2))
-
-    Label(win, text="数据来源与联网更新", font=(F_UI, 11, "bold"),
-          bg=CARD, fg=TXT).place(x=18, y=12)
-    Label(win, text="更新结果写入用户数据目录，不改动程序本体，下载完成后立即生效。",
-          font=(F_UI, 8), bg=CARD, fg=SUB).place(x=18, y=38)
-    Frame(win, bg=CARD_BD).place(x=18, y=58, width=W2 - 36, height=1)
-
-    city_cnt = sum(len(v) for v in PHONE_DATA.values())
-    seg_cnt = sum(len(s) for v in PHONE_DATA.values() for c in v.values() for s in c.values())
-    bin_cnt = sum(len(b["bins"]) for b in BANKS)
-    rows = [("地区数据", "pca-code.json",
-             "%d 个省级 · %d 个区县" % (len(PROVINCES), len(ALL_DISTRICT_CODES)),
-             "modood/Administrative-divisions-of-China"),
-            ("银行数据", "banks.json",
-             "%d 家银行 · %d 个卡号前缀" % (len(BANKS), bin_cnt), "conf2t/bcbc"),
-            ("手机号段", "phonearea.json",
-             "%d 个城市 · %d 个号段" % (city_cnt, seg_cnt), "ALI1416/phone2region")]
-    y = 68
-    for name, fname, stat, src in rows:
-        p = data_path(fname)
-        try:
-            ts = time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(p)))
-        except Exception:
-            ts = "缺失"
-        Label(win, text=name, font=(F_UI, 9, "bold"), bg=CARD, fg=TXT).place(x=18, y=y)
-        Label(win, text=stat, font=(F_UI, 8), bg=CARD, fg=PRIMARY_D).place(x=88, y=y)
-        Label(win, text="文件时间 %s · 来源 %s" % (ts, src),
-              font=(F_UI, 7), bg=CARD, fg=SUB).place(x=88, y=y + 18)
-        y += 46
-
-    Frame(win, bg=CARD_BD).place(x=18, y=y + 2, width=W2 - 36, height=1)
-    status = StringVar(value="点“立即更新”可从 GitHub 获取最新数据（需联网，手机号段约 1MB）。")
-    Label(win, textvariable=status, font=(F_UI, 8), bg=CARD, fg=SUB,
-          wraplength=W2 - 40, justify=LEFT).place(x=18, y=y + 12)
-
-    def start_update():
-        upd_btn.configure(state=DISABLED)
-        status.set("正在连接 GitHub，请稍候…")
-        threading.Thread(target=_worker, daemon=True).start()
-
-    def _worker():
-        try:
-            done = do_update(lambda m: win.after(0, lambda mm=m: status.set(mm)))
-        except Exception as e:
-            err = "%s" % e
-            win.after(0, lambda: (status.set("更新失败：%s" % err),
-                                  upd_btn.configure(state=NORMAL)))
-            return
-
-        def _ok():
+def do_update(notify=None):
+    """
+    联网更新三类数据：
+      1) 行政区划：国家民政部官网（官方来源），下载 HTML 后解析为三级结构；
+      2) 银行卡 BIN、手机号段：第三方 GitHub 开源库（非官方来源）。
+    返回 (已更新列表, 失败列表)
+    """
+    def say(msg):
+        if notify:
             try:
-                apply_data_reload()
-            except Exception as e:
-                status.set("数据已下载，但刷新界面失败：%s" % e)
-                upd_btn.configure(state=NORMAL)
-                return
-            status.set("更新完成：%s。已立即生效。" % "、".join(done))
-            upd_btn.configure(state=NORMAL)
-            messagebox.showinfo(title="更新完成",
-                                message="已更新：%s" % "、".join(done), parent=win)
-        win.after(0, _ok)
+                notify(msg)
+            except Exception:
+                pass
 
-    def open_dir():
-        try:
-            os.startfile(user_data_dir())
-        except Exception as e:
-            messagebox.showwarning(title="提示", message="无法打开目录：%s" % e, parent=win)
+    done, failed = [], []
+    target = user_data_dir()
 
-    upd_btn = flat_btn(win, "立即更新", start_update, 300, y + 44, 100, 30)
-    flat_btn(win, "打开目录", open_dir, 200, y + 44, 94, 30, bg="#8496A8", hover="#6F8091")
-    flat_btn(win, "关 闭", win.destroy, 406, y + 44, 112, 30, bg="#8496A8", hover="#6F8091")
-
-
-def about1():
-    no_love = Toplevel(window)
-    no_love.geometry("448x630+%d+%d" % ((sw - 448) / 2, (sh - 630) / 2))
-    no_love.title("关于本程序")
-    no_love.configure(bg=CARD)
-    no_love.resizable(False, False)
-    apply_icon(no_love)
-    Label(no_love, text="证件号生成器 V2.7.0", font=(F_UI, 12, "bold"),
-          bg=CARD, fg=TXT).place(x=20, y=14)
-    Label(no_love, text="仅供软件测试与系统联调使用", font=(F_UI, 8),
-          bg=CARD, fg=SUB).place(x=20, y=42)
-    Frame(no_love, bg=CARD_BD).place(x=20, y=64, width=408, height=1)
-    EditText0 = Text(no_love, bd=0, highlightthickness=1, highlightbackground=CARD_BD,
-                     bg="#F7FAFD", fg=TXT, font=(F_UI, 8), padx=10, pady=8, wrap="word")
-    EditText0.place(x=18, y=72, width=412, height=468)
-    EditText0.insert(1.0, "【使用说明】\n"
-                          "    本程序为单文件绿色版，双击即可运行，无需安装 Python。\n"
-                          "    生成的号码均为随机虚构，仅供软件测试与系统联调。\n"
-                          "    身份证地区码按真实行政区划（省 / 市 / 区县）选择；\n"
-                          "    出生日期为“年 / 月 / 日”三个下拉框，也可直接手工输入：\n"
-                          "      可整串粘贴 19900101 / 1990-1-1 / 1990年1月1日 自动拆分；\n"
-                          "      也可单独在年 / 月 / 日框内输入数字；“随机”即自动取值。\n"
-                          "    “企业类号码”区域把地区选择与三类企业号码集中在同一卡片：\n"
-                          "      统一社会信用代码（第 3~8 位登记管理机关区划码）、\n"
-                          "      营业执照注册号（前 6 位区划码）随所选省 / 市 / 区县生成；\n"
-                          "      组织机构代码（GB 11714）不含行政区划位，不受地区选择影响，\n"
-                          "      可勾选“机构代码带横线”，输出 64216828-6 或 642168286；\n"
-                          "      “随机”即三类企业号码每次随机取真实地区。\n"
-                          "    手机号码：省 / 市 / 运营商三级选择，号段取自公开号段库，\n"
-                          "      后 4 位随机，号段归属地与所选地区一致，不对应真实用户。\n"
-                          "    银行卡号：按所选银行的银联 BIN 前缀生成，长度与卡类型随 BIN，\n"
-                          "      末位为 Luhn 校验位，不对应任何真实账户。\n"
-                          "    “数据更新”：联网刷新地区 / 银行 / 手机号段数据，\n"
-                          "      结果写入用户数据目录，不改动程序本体，更新后立即生效。\n"
-                          "    严禁用于伪造证件、冒用他人身份或绕过实名认证。\n"
-                          "\n"
-                          "【版本历史】\n"
-                          "V1.2 新增：身份证号码生成，地区码按真实行政区划选择\n"
-                          "V1.3 改进：性别改为下拉框，与地区选择样式统一\n"
-                          "V1.4 改进：地区选“随机”时只从真实区县中抽取\n"
-                          "V1.5 改进：软件更名为“证件号生成器”，底部改为滚动声明\n"
-                          "V1.6 改进：移除原作者与联系方式信息\n"
-                          "V1.7 改进：出生日期默认随机，支持多种手输格式自动规范化\n"
-                          "V1.8 改进：点击输入框直接弹出日历；“全部清空”改为“重置”\n"
-                          "V1.9 改进：地区下拉框后标注“省”“市”“区”；去除日历控件\n"
-                          "V2.0 改进：全新界面（卡片式分区、统一配色与微软雅黑字体、\n"
-                          "          扁平按钮、号码等宽显示、悬停反馈）；更换程序图标\n"
-                          "V2.1 改进：身份证号码与地区信息合并为同一区域；标签“地区”；\n"
-                          "          输入框统一对齐；出生日期改为年/月/日下拉框；\n"
-                          "          使用说明并入本窗口，取消“帮助”按钮\n"
-                          "V2.2 改进：出生日期支持手工输入（整串日期自动拆分）；\n"
-                          "          年份下拉框最大年份改为系统年份 +10 年\n"
-                          "V2.3 修正：窗口与任务栏图标统一为程序图标\n"
-                          "V2.4 新增：营业执照注册号（15 位，含校验位）；\n"
-                          "          组织机构代码可选“带横线 / 不带横线”两种输出\n"
-                          "V2.5 新增：企业类号码独立地区选择（省 / 市 / 区县）；\n"
-                          "          统一社会信用代码、营业执照注册号可按指定地区生成\n"
-                          "V2.6 改进：统一社会信用代码、营业执照注册号、组织机构代码\n"
-                          "          整合为同一“企业类号码”区域，地区选择与三类号码同卡片\n"
-                          "V2.7 新增：手机号码（按号段归属地）、银行卡号（按银行 BIN）生成；\n"
-                          "          地区 / 银行 / 手机号段数据支持联网更新")
-    # 按实际排版行数自动适配窗口与文本框高度，避免版本历史被裁切
-    EditText0.update_idletasks()
-    info = EditText0.dlineinfo("1.0")
-    line_h = info[3] if info else 16
+    # 1) 行政区划：国家民政部官网
+    say("正在下载国家民政部行政区划代码…")
     try:
-        disp_lines = int(EditText0.count("1.0", "end-1c", "displaylines")[0])
-    except Exception:
-        disp_lines = 30
-    text_h = (disp_lines + 1) * line_h + 24
-    win_h = 72 + text_h + 16 + 28 + 18
-    no_love.geometry("448x%d+%d+%d" % (win_h, (sw - 448) / 2, (sh - win_h) / 2))
-    EditText0.place(x=18, y=72, width=412, height=text_h)
-    EditText0.configure(state="disabled")
-    flat_btn(no_love, "确 定", no_love.destroy, 354, 72 + text_h + 16, 76, 28)
+        raw = _http_get(MCA_URL, 240)
+        html = None
+        for enc in ("utf-8", "gb18030", "gbk"):
+            try:
+                html = raw.decode(enc)
+                break
+            except Exception:
+                continue
+        if html is None:
+            raise RuntimeError("页面编码无法识别")
+        pca = build_pca_from_mca(html)
+        _write_json(target, "pca-code.json", pca)
+        done.append("地区（民政部官网）")
+    except Exception as e:
+        failed.append("地区：%s" % e)
+
+    # 2) 银行卡 BIN：第三方开源库
+    say("正在下载银行卡 BIN 数据（第三方）…")
+    try:
+        bin_csv = _gh_get(BANKS_BIN_PATH).decode("utf-8", "ignore")
+        name_csv = _gh_get(BANKS_NAME_PATH).decode("utf-8", "ignore")
+        banks = build_banks(bin_csv, name_csv)
+        if not banks.get("banks"):
+            raise RuntimeError("银行数据为空")
+        _write_json(target, "banks.json", banks)
+        done.append("银行（非官方）")
+    except Exception as e:
+        failed.append("银行：%s" % e)
+
+    # 3) 手机号段：第三方开源库（优先二进制库，失败退回文本库）
+    say("正在下载手机号段数据（第三方）…")
+    try:
+        try:
+            phone = build_phone_zdb(_gh_get(PHONE_ZDB_PATH))
+        except Exception:
+            phone = build_phone(_gh_get(PHONE_TXT_PATH).decode("utf-8", "ignore"))
+        if not phone.get("data"):
+            raise RuntimeError("号段数据为空")
+        _write_json(target, "phonearea.json", phone)
+        done.append("手机号段（非官方）")
+    except Exception as e:
+        failed.append("手机号段：%s" % e)
+
+    say("更新完成")
+    return done, failed
 
 
 RANDOM_TEXT = "随机"
 
+# ===== 银行卡模糊搜索：拼音与首字母检索键 =====
+BANK_HINT_DEFAULT = "可输中文 / 代码 / 拼音首字母，「随机」为不限"
+
+BANK_PY_KEYS = {
+    "中国工商银行": ("gongshangyinhang", "gsyh"),
+    "中国农业银行": ("nongyeyinhang", "nyyh"),
+    "中国银行": ("zhongguoyinhang", "zgyh"),
+    "中国建设银行": ("jiansheyinhang", "jsyh"),
+    "交通银行": ("jiaotongyinhang", "jtyh"),
+    "中国邮政储蓄银行": ("youzhengchuxuyinhang", "yzccsyh", "yzcx"),
+    "招商银行": ("zhaoshangyinhang", "zsyh"),
+    "中信银行": ("zhongxinyinhang", "zxyh"),
+    "中国光大银行": ("guangdayinhang", "gdyh"),
+    "中国民生银行": ("minshengyinhang", "msyh"),
+    "平安银行": ("pinganyinhang", "payh"),
+    "华夏银行": ("huaxiayinhang", "hxyh"),
+    "兴业银行": ("xingyeyinhang", "xyyh"),
+    "上海浦东发展银行": ("pudongfazhanyinhang", "pdfzyh", "pfyh"),
+    "广发银行": ("guangfayinhang", "gfyh"),
+    "广东发展银行": ("guangdongfazhanyinhang", "gdfzyh"),
+    "上海银行": ("shanghaiyinhang", "shyh"),
+    "北京银行": ("beijingyinhang", "bjyh"),
+    "北京农商银行": ("beijingnongshangyinhang", "bjnsyh"),
+    "北京农村商业银行": ("beijingnongcunshangyeyinhang", "bjncsyyh"),
+    "上海农商银行": ("shanghainongshangyinhang", "shnsyh"),
+    "广州农商银行": ("guangzhounongshangyinhang", "gznsyh"),
+    "深圳农商银行": ("shenzhennongshangyinhang", "sznsyh"),
+    "重庆农村商业银行": ("chongqingnongcunshangyeyinhang", "cqncsyyh"),
+    "江苏银行": ("jiangsubank", "jsbank"),
+    "南京银行": ("nanjingyinhang", "njyh"),
+    "宁波银行": ("ningboyinhang", "nbyh"),
+    "杭州银行": ("hangzhouyinhang", "hzyh"),
+    "浙商银行": ("zheshangyinhang", "zsyh"),
+    "渤海银行": ("bohaiyinhang", "bhyh"),
+    "天津银行": ("tianjinyinhang", "tjyh"),
+    "齐鲁银行": ("qiluyinhang", "qlyh"),
+    "青岛银行": ("qingdaoyinhang", "qdyh"),
+    "恒丰银行": ("hengfengyinhang", "hfyh"),
+    "中原银行": ("zhongyuanyinhang", "zyyh"),
+    "徽商银行": ("huishangyinhang", "hsyh"),
+    "湖北银行": ("hubeiyinhang", "hbyh"),
+    "长沙银行": ("changshayinhang", "csyh"),
+    "广州银行": ("guangzhouyinhang", "gzyh"),
+    "成都银行": ("chengduyinhang", "cdyh"),
+    "重庆银行": ("chongqingyinhang", "cqyh"),
+    "西安银行": ("xianyinhang", "xayh"),
+    "兰州银行": ("lanzhouyinhang", "lzyh"),
+    "盛京银行": ("shengjingyinhang", "sjyh"),
+    "哈尔滨银行": ("haerbinyinhang", "hebyh"),
+    "吉林银行": ("jilinyinhang", "jlyh"),
+    "大连银行": ("dalianyinhang", "dlyh"),
+    "郑州银行": ("zhengzhouyinhang", "zzyh"),
+    "贵阳银行": ("guiyangyinhang", "gyyh"),
+    "江西银行": ("jiangxiyinhang", "jxyh"),
+    "南昌银行": ("nanchangyinhang", "ncyh"),
+    "厦门银行": ("xiamenyinhang", "xmyh"),
+    "福建海峡银行": ("fujianhaixiayinhang", "fjhxyh"),
+    "桂林银行": ("guilinyinhang", "glyh"),
+    "北部湾银行": ("beibuwanyinhang", "bbwyh"),
+    "昆仑银行": ("kunlunyinhang", "klyh"),
+    "中国进出口银行": ("jinchukouyinhang", "jckyh"),
+    "国家开发银行": ("guojiakaifayinhang", "gjkfyh"),
+    "中国农业发展银行": ("nongyefazhanyinhang", "nyfzyh"),
+    "渣打银行": ("zhadayinhang", "zdyh"),
+    "汇丰银行": ("huifengyinhang", "hfyh"),
+    "花旗银行": ("huaqiyinhang", "hqyh"),
+    "东亚银行": ("dongyayinhang", "dyyh"),
+}
+
+BANK_CAT_KEYS = (
+    ("农村商业银行", ("nongshangyinhang", "nsyh", "ncsyyh")),
+    ("农商银行", ("nongshangyinhang", "nsyh", "ncsyyh")),
+    ("农村信用社", ("nongcunxinyongshe", "ncxys", "xys")),
+    ("信用社", ("xinyongshe", "xys")),
+    ("村镇银行", ("cunzhenyinhang", "czyh")),
+    ("城市商业银行", ("chengshishangyeyinhang", "cssyyh")),
+)
+
+
+def bank_keys(bank):
+    """某银行的拼音检索键（全拼与首字母），无映射时仅按中文与代码匹配"""
+    keys = []
+    name = bank.get("name", "")
+    if name in BANK_PY_KEYS:
+        keys.extend(BANK_PY_KEYS[name])
+    for cat, cat_keys in BANK_CAT_KEYS:
+        if cat in name:
+            for k in cat_keys:
+                if k not in keys:
+                    keys.append(k)
+    return keys
+
+
+def bank_match(bank, query):
+    """检索词是否命中银行：中文名 / 银行代码 / 拼音全拼与首字母"""
+    if not query:
+        return True
+    name = bank.get("name", "").lower()
+    code = str(bank.get("code", "")).lower()
+    if query in name or query in code:
+        return True
+    for k in bank_keys(bank):
+        k = k.lower()
+        if k.startswith(query) or query in k:
+            return True
+    return False
+
+
+def bank_names(query=""):
+    """候选银行名称（去重保序），首项固定为「随机」"""
+    q = (query or "").strip().lower().replace(" ", "")
+    if not q or q in ("随机", "不限"):
+        names = [b["name"] for b in BANKS]
+    else:
+        names = [b["name"] for b in BANKS if bank_match(b, q)]
+    seen, out = set(), []
+    for n in names:
+        if n not in seen:
+            seen.add(n)
+            out.append(n)
+    return [RANDOM_TEXT] + out
+
+
+def resolve_bank(text):
+    """
+    解析用户输入：
+      完全匹配名称或银行代码 -> 直接命中；否则按模糊匹配取最接近的一家；
+      无匹配 -> (None, 提示)，生成时按「随机 / 不限」处理。
+    返回 (银行 dict 或 None, 提示文本)
+    """
+    t = (text or "").strip()
+    if not t or t in (RANDOM_TEXT, "不限"):
+        return None, ""
+    low = t.lower().replace(" ", "")
+    for b in BANKS:
+        if b.get("name") == t or str(b.get("code", "")).lower() == low:
+            return b, ""
+    hits, seen = [], set()
+    for b in BANKS:
+        if bank_match(b, low) and b["name"] not in seen:
+            seen.add(b["name"])
+            hits.append(b)
+    if not hits:
+        return None, "未匹配到「%s」，将按随机银行生成" % t
+    if len(hits) == 1:
+        return hits[0], "已匹配：%s" % hits[0]["name"]
+    prefix = [b for b in hits if b["name"].lower().startswith(low)]
+    pick = (prefix or sorted(hits, key=lambda x: len(x["name"])))[0]
+    return pick, "「%s」命中 %d 家，已取：%s" % (t, len(hits), pick["name"])
+
+
+class BankSearch:
+    """可手输的银行模糊搜索控件：输入即过滤 + 下拉候选浮层"""
+
+    ROW_H = 23
+    MAX_ROWS = 8
+
+    def __init__(self, parent, x, y, w, h, var):
+        self.var = var
+        self.pop = None
+        self.listbox = None
+        self.frame = Frame(parent, bg="#F7FAFD",
+                           highlightbackground=CARD_BD, highlightthickness=1)
+        self.frame.place(x=sp(x), y=sp(y), width=sp(w), height=sp(h))
+        self.entry = Entry(self.frame, textvariable=var, bd=0, relief="flat",
+                           bg="#F7FAFD", fg=TXT, insertbackground=TXT,
+                           font=(F_UI, FS(9)))
+        self.entry.place(x=sp(8), y=sp(4), width=sp(w) - sp(46), height=sp(h) - sp(9))
+        self.arrow = Label(self.frame, text="▾", bg="#F7FAFD", fg=SUB,
+                           font=(F_UI, FS(9)), cursor="hand2")
+        self.arrow.place(x=sp(w) - sp(34), y=sp(2), width=sp(30), height=sp(h) - sp(4))
+        self.entry.bind("<KeyRelease>", self._on_key)
+        self.entry.bind("<Button-1>", lambda e: self._on_click())
+        self.entry.bind("<Down>", self._on_down)
+        self.entry.bind("<Return>", self._on_return)
+        self.entry.bind("<Escape>", lambda e: self.hide())
+        self.entry.bind("<FocusOut>", lambda e: window.after(200, self._auto_hide))
+        self.arrow.bind("<Button-1>", lambda e: self._on_arrow())
+
+    def _ensure_popup(self):
+        if self.pop is not None:
+            return
+        self.pop = Toplevel(window)
+        self.pop.overrideredirect(True)
+        self.pop.configure(bg=CARD_BD)
+        try:
+            self.pop.attributes("-topmost", True)
+        except Exception:
+            pass
+        self.listbox = Listbox(self.pop, bd=0, highlightthickness=0,
+                               bg=CARD, fg=TXT, font=(F_UI, FS(9)),
+                               activestyle="none", selectbackground=PRIMARY,
+                               selectforeground="#FFFFFF")
+        self.listbox.pack(fill="both", expand=True, padx=1, pady=1)
+        self.listbox.bind("<ButtonRelease-1>", self._on_pick)
+        self.listbox.bind("<Return>", self._on_pick)
+        self.listbox.bind("<Escape>",
+                          lambda e: (self.hide(), self.entry.focus_set()))
+
+    def show(self):
+        items = bank_names(self.var.get())
+        if len(items) <= 1:
+            self.hide()
+            return
+        self._ensure_popup()
+        self.listbox.delete(0, END)
+        for it in items[:120]:
+            self.listbox.insert(END, it)
+        rows = min(len(items), self.MAX_ROWS)
+        px = self.frame.winfo_rootx()
+        py = self.frame.winfo_rooty() + self.frame.winfo_height()
+        self.pop.geometry("%dx%d+%d+%d" % (self.frame.winfo_width(),
+                                           sp(self.ROW_H) * rows + 2, px, py))
+        self.pop.deiconify()
+        self.pop.lift()
+
+    def hide(self):
+        if self.pop is not None:
+            try:
+                self.pop.withdraw()
+            except Exception:
+                pass
+
+    def _auto_hide(self):
+        try:
+            focus = window.focus_get()
+        except Exception:
+            focus = None
+        if focus is not None and focus is self.listbox:
+            return
+        self.hide()
+
+    def _on_click(self):
+        if self.var.get() == RANDOM_TEXT:
+            self.entry.select_range(0, END)
+        self.entry.focus_set()
+        self.show()
+
+    def _on_key(self, event=None):
+        if event is not None and event.keysym in ("Up", "Down", "Return", "Escape",
+                                                  "Tab", "Shift_L", "Shift_R",
+                                                  "Control_L", "Control_R",
+                                                  "Left", "Right", "Home", "End"):
+            return None
+        self.show()
+        bank_hint_update()
+        return None
+
+    def _on_down(self, event=None):
+        self.show()
+        if self.listbox is not None and self.listbox.size() > 0:
+            self.listbox.focus_set()
+            self.listbox.selection_clear(0, END)
+            self.listbox.selection_set(0)
+            self.listbox.activate(0)
+        return "break"
+
+    def _on_return(self, event=None):
+        items = bank_names(self.var.get())
+        if len(items) > 1:
+            self.var.set(items[1])
+        self.hide()
+        bank_hint_update()
+        self.entry.icursor(END)
+        return "break"
+
+    def _on_pick(self, event=None):
+        if self.listbox is not None:
+            sel = self.listbox.curselection()
+            if sel:
+                self.var.set(self.listbox.get(sel[0]))
+        self.hide()
+        bank_hint_update()
+        self.entry.focus_set()
+        self.entry.icursor(END)
+
+    def _on_arrow(self, event=None):
+        if self.pop is not None and self.pop.winfo_viewable():
+            self.hide()
+        else:
+            self.entry.focus_set()
+            self.show()
+
+
 # ===== 顶部标题栏 =====
 hdr = Frame(window, bg=PRIMARY)
-hdr.place(x=0, y=0, width=WW, height=62)
-Label(hdr, text="证件号生成器", font=(F_UI, 15, "bold"), bg=PRIMARY, fg="#FFFFFF").place(x=20, y=9)
-Label(hdr, text="统一社会信用代码 · 营业执照 · 组织机构代码 · 身份证 · 手机号 · 银行卡   V2.7",
-      font=(F_UI, 8), bg=PRIMARY, fg="#C9DDF7").place(x=22, y=38)
+hdr.place(x=0, y=0, width=WW, height=sp(62))
+Label(hdr, text="证件号生成器", font=(F_UI, FS(15), "bold"),
+      bg=PRIMARY, fg="#FFFFFF").place(x=sp(20), y=sp(3))
+Label(hdr, text="V2.8", font=(F_UI, FS(9), "bold"),
+      bg=PRIMARY, fg="#9FC3F0").place(x=sp(150), y=sp(16))
+Label(hdr, text="信用代码 · 营业执照 · 身份证 · 手机号 · 银行卡",
+      font=(F_UI, FS(8)), bg=PRIMARY, fg="#C9DDF7").place(x=sp(22), y=sp(40))
 
-# ===== 企业类号码区域：地区选择 + 三类企业号码集中在同一张卡片内 =====
-cardBiz = make_card(68, 200)
-card_title(cardBiz, "企业类号码", "三类号码共用下方地区选择")
+# ===== 企业类号码：地区选择 + 三类企业号码 =====
+cardBiz = make_card(66, 200)
+card_title(cardBiz, "企业类号码", "三类号码共用下方地区")
+
 hyphen_var = BooleanVar(value=True)
-Checkbutton(cardBiz, text="机构代码带横线", variable=hyphen_var, bg=CARD, fg=SUB,
-            activebackground=CARD, activeforeground=TXT, selectcolor=CARD,
-            bd=0, highlightthickness=0, font=(F_UI, 8), cursor="hand2"
-            ).place(x=372, y=7)
+# 「机构代码带横线」：勾选框本体加大、边框加粗、纯黑；文字保持加粗纯黑。
+# 原生 Checkbutton 的指示器尺寸由字体高度决定且边框固定 1px，各档 DPI 下偏小偏细，
+# 因此改用自绘 Canvas 作为勾选框本体：边长 sp(17)、边框 / 勾线 min 2px 纯黑。
+CHK_SIDE = max(sp(17), 17)            # 勾选框边长（不小于 17px，保证“加大”）
+CHK_LW = max(2, sp(2))                # 边框与勾线粗细（不小于 2px，保证“加粗”）
+
+hyphen_grp = Frame(cardBiz, bg=CARD)
+hyphen_grp.place(relx=1.0, x=-sp(16), y=sp(2), anchor="ne")
+hyphen_box = Canvas(hyphen_grp, width=CHK_SIDE, height=CHK_SIDE, bg=CARD,
+                    bd=0, highlightthickness=0, cursor="hand2")
+
+
+def _draw_hyphen_box(*_):
+    """重绘勾选框：纯黑边框 + 选中时纯黑粗勾"""
+    hyphen_box.delete("all")
+    hyphen_box.create_rectangle(1, 1, CHK_SIDE - 1, CHK_SIDE - 1,
+                               outline="#000000", width=CHK_LW, fill=CARD)
+    if hyphen_var.get():
+        hyphen_box.create_line(CHK_SIDE * 0.24, CHK_SIDE * 0.52,
+                               CHK_SIDE * 0.44, CHK_SIDE * 0.72,
+                               CHK_SIDE * 0.78, CHK_SIDE * 0.28,
+                               fill="#000000", width=CHK_LW + 1,
+                               capstyle="round", joinstyle="round")
+
+
+def _toggle_hyphen(*_):
+    hyphen_var.set(not hyphen_var.get())
+
+
+hyphen_box.pack(side="left")
+# 文字保持加粗纯黑，点击文字同样切换勾选，扩大可点区域
+hyphen_chk = Label(hyphen_grp, text="机构代码带横线",
+                   font=(F_UI, FS(8), "bold"), bg=CARD, fg="#000000",
+                   bd=0, padx=0, pady=0, cursor="hand2", anchor="w")
+hyphen_chk.pack(side="left", padx=(sp(4), 0))
+hyphen_box.bind("<Button-1>", _toggle_hyphen)
+hyphen_chk.bind("<Button-1>", _toggle_hyphen)
+hyphen_var.trace_add("write", _draw_hyphen_box)
+_draw_hyphen_box()
 
 bprov_var = StringVar(value=RANDOM_TEXT)
 bcity_var = StringVar(value=RANDOM_TEXT)
 bdist_var = StringVar(value=RANDOM_TEXT)
-Label(cardBiz, text="地区", font=(F_UI, 9), bg=CARD, fg=TXT).place(x=14, y=35)
-bprov_box = ttk.Combobox(cardBiz, textvariable=bprov_var, state="readonly",
-                         values=[RANDOM_TEXT] + [name for _, name, _ in PROVINCES],
-                         font=(F_UI, 9))
-bprov_box.place(x=74, y=30, width=104, height=26)
-Label(cardBiz, text="省", font=(F_UI, 8), bg=CARD, fg=SUB).place(x=182, y=35)
-bcity_box = ttk.Combobox(cardBiz, textvariable=bcity_var, state="readonly",
-                         values=[RANDOM_TEXT], font=(F_UI, 9))
-bcity_box.place(x=196, y=30, width=104, height=26)
-Label(cardBiz, text="市", font=(F_UI, 8), bg=CARD, fg=SUB).place(x=304, y=35)
-bdist_box = ttk.Combobox(cardBiz, textvariable=bdist_var, state="readonly",
-                         values=[RANDOM_TEXT], font=(F_UI, 9))
-bdist_box.place(x=318, y=30, width=116, height=26)
-Label(cardBiz, text="区", font=(F_UI, 8), bg=CARD, fg=SUB).place(x=438, y=35)
 
-Frame(cardBiz, bg=CARD_BD).place(x=14, y=66, width=504, height=1)
+Label(cardBiz, text="地区", font=(F_UI, FS(9)), bg=CARD, fg=TXT).place(x=sp(16), y=sp(36))
+bprov_box = make_combo(cardBiz, bprov_var,
+                       [RANDOM_TEXT] + [name for _, name, _ in PROVINCES], 50, 32, 124)
+Label(cardBiz, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(178), y=sp(37))
+bcity_box = make_combo(cardBiz, bcity_var, [RANDOM_TEXT], 194, 32, 116)
+Label(cardBiz, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(314), y=sp(37))
+bdist_box = make_combo(cardBiz, bdist_var, [RANDOM_TEXT], 330, 32, 124)
+Label(cardBiz, text="区", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(458), y=sp(37))
 
-# 三类企业号码同一区域分行排列
-Label(cardBiz, text="统一社会信用代码", font=(F_UI, 8), bg=CARD, fg=TXT).place(x=14, y=82)
-EditText = out_box(cardBiz, 108, 74, 280, 32)
+Frame(cardBiz, bg=CARD_BD).place(x=sp(16), y=sp(70), width=sp(500), height=1)
 
-Label(cardBiz, text="营业执照注册号", font=(F_UI, 8), bg=CARD, fg=TXT).place(x=14, y=122)
-EditText3 = out_box(cardBiz, 108, 114, 280, 32)
+Label(cardBiz, text="统一社会信用代码", font=(F_UI, FS(8)),
+      bg=CARD, fg=TXT).place(x=sp(16), y=sp(88))
+EditText = out_box(cardBiz, 112, 80, 276, 32)
 
-Label(cardBiz, text="组织机构代码", font=(F_UI, 8), bg=CARD, fg=TXT).place(x=14, y=162)
-EditText1 = out_box(cardBiz, 108, 154, 280, 32)
+Label(cardBiz, text="营业执照注册号", font=(F_UI, FS(8)),
+      bg=CARD, fg=TXT).place(x=sp(16), y=sp(128))
+EditText3 = out_box(cardBiz, 112, 120, 276, 32)
 
-# ===== 身份证号码卡片 =====
-card3 = make_card(276, 176)
+Label(cardBiz, text="组织机构代码", font=(F_UI, FS(8)),
+      bg=CARD, fg=TXT).place(x=sp(16), y=sp(168))
+EditText1 = out_box(cardBiz, 112, 160, 276, 32)
+
+# ===== 身份证号码 =====
+ID_HINT_DEFAULT = "年 / 月 / 日可手输，留空随机"
+card3 = make_card(274, 172)
 card_title(card3, "身份证号码", "18 位 · GB 11643-1999，含校验位")
-EditText2 = out_box(card3, 14, 30, 384, 32)
+EditText2 = out_box(card3, 14, 32, 392, 32)
 
-# ===== 手机号码卡片 =====
-cardPhone = make_card(460, 100)
-card_title(cardPhone, "手机号码", "11 位 · 号段归属地随所选地区 / 运营商")
-Label(cardPhone, text="省", font=(F_UI, 8), bg=CARD, fg=SUB).place(x=14, y=35)
+Frame(card3, bg=CARD_BD).place(x=sp(16), y=sp(72), width=sp(500), height=1)
+
+prov_var = StringVar(value=RANDOM_TEXT)
+city_var = StringVar(value=RANDOM_TEXT)
+dist_var = StringVar(value=RANDOM_TEXT)
+Label(card3, text="地区", font=(F_UI, FS(9)), bg=CARD, fg=TXT).place(x=sp(16), y=sp(88))
+prov_box = make_combo(card3, prov_var,
+                      [RANDOM_TEXT] + [name for _, name, _ in PROVINCES], 50, 84, 124)
+Label(card3, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(178), y=sp(89))
+city_box = make_combo(card3, city_var, [RANDOM_TEXT], 194, 84, 116)
+Label(card3, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(314), y=sp(89))
+dist_box = make_combo(card3, dist_var, [RANDOM_TEXT], 330, 84, 124)
+Label(card3, text="区", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(458), y=sp(89))
+
+# 出生日期：标签 + 年 / 月 / 日 三个下拉框水平排列，单位「年 / 月 / 日」紧跟各自框右侧，
+# 三个框默认均为「随机」，可下拉选择具体值（同时保留手输与整串日期自动拆分能力）
+Label(card3, text="出生日期", font=(F_UI, FS(9)), bg=CARD,
+      fg=TXT).place(x=sp(16), y=sp(124))
+year_var = StringVar(value=RANDOM_TEXT)
+month_var = StringVar(value=RANDOM_TEXT)
+day_var = StringVar(value=RANDOM_TEXT)
+year_box = make_combo(card3, year_var,
+                      [RANDOM_TEXT] + [str(y) for y in range(YEAR_MAX, YEAR_MIN - 1, -1)],
+                      74, 120, 62, readonly=False)
+Label(card3, text="年", font=(F_UI, FS(8)), bg=CARD,
+      fg=SUB).place(x=sp(138), y=sp(125))
+month_box = make_combo(card3, month_var,
+                       [RANDOM_TEXT] + ["%02d" % m for m in range(1, 13)],
+                       155, 120, 54, readonly=False)
+Label(card3, text="月", font=(F_UI, FS(8)), bg=CARD,
+      fg=SUB).place(x=sp(211), y=sp(125))
+day_box = make_combo(card3, day_var,
+                     [RANDOM_TEXT] + ["%02d" % d for d in range(1, 32)],
+                     228, 120, 54, readonly=False)
+Label(card3, text="日", font=(F_UI, FS(8)), bg=CARD,
+      fg=SUB).place(x=sp(284), y=sp(125))
+Label(card3, text="性别", font=(F_UI, FS(9)), bg=CARD, fg=TXT).place(x=sp(316), y=sp(124))
+sex_var = StringVar(value=RANDOM_TEXT)
+sex_box = make_combo(card3, sex_var, [RANDOM_TEXT, "男", "女"], 354, 120, 90)
+
+id_hint_var = StringVar(value=ID_HINT_DEFAULT)
+id_hint = Label(card3, textvariable=id_hint_var, font=(F_UI, FS(7)), bg=CARD, fg=SUB)
+id_hint.place(x=sp(16), y=sp(150))
+
+# ===== 手机号码 =====
+cardPhone = make_card(454, 98)
+card_title(cardPhone, "手机号码", "11 位 · 归属地随地区 / 运营商")
+Label(cardPhone, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(16), y=sp(37))
 phone_prov_var = StringVar(value=RANDOM_TEXT)
-phone_prov_box = ttk.Combobox(cardPhone, textvariable=phone_prov_var, state="readonly",
-                              values=[RANDOM_TEXT] + list(PHONE_DATA.keys()), font=(F_UI, 9))
-phone_prov_box.place(x=36, y=30, width=106, height=26)
-Label(cardPhone, text="市", font=(F_UI, 8), bg=CARD, fg=SUB).place(x=146, y=35)
+phone_prov_box = make_combo(cardPhone, phone_prov_var,
+                            [RANDOM_TEXT] + list(PHONE_DATA.keys()), 32, 32, 124)
+Label(cardPhone, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(160), y=sp(37))
 phone_city_var = StringVar(value=RANDOM_TEXT)
-phone_city_box = ttk.Combobox(cardPhone, textvariable=phone_city_var, state="readonly",
-                              values=[RANDOM_TEXT], font=(F_UI, 9))
-phone_city_box.place(x=168, y=30, width=106, height=26)
-Label(cardPhone, text="运营商", font=(F_UI, 8), bg=CARD, fg=SUB).place(x=278, y=35)
+phone_city_box = make_combo(cardPhone, phone_city_var, [RANDOM_TEXT], 176, 32, 116)
+Label(cardPhone, text="运营商", font=(F_UI, FS(8)),
+      bg=CARD, fg=SUB).place(x=sp(296), y=sp(37))
 phone_isp_var = StringVar(value=RANDOM_TEXT)
-isp_box = ttk.Combobox(cardPhone, textvariable=phone_isp_var, state="readonly",
-                       values=[RANDOM_TEXT] + PHONE_ISPS, font=(F_UI, 9))
-isp_box.place(x=324, y=30, width=106, height=26)
+isp_box = make_combo(cardPhone, phone_isp_var,
+                     [RANDOM_TEXT] + PHONE_ISPS, 340, 32, 100)
 EditText4 = out_box(cardPhone, 14, 64, 404, 30)
 
-# ===== 银行卡号卡片 =====
-cardBank = make_card(568, 100)
-card_title(cardBank, "银行卡号", "银联 BIN 前缀 + Luhn 校验，随机虚构")
-Label(cardBank, text="银行", font=(F_UI, 9), bg=CARD, fg=TXT).place(x=14, y=35)
+# ===== 银行卡号 =====
+cardBank = make_card(560, 120)
+card_title(cardBank, "银行卡号", "BIN 前缀 + Luhn 校验，随机虚构")
+Label(cardBank, text="银行", font=(F_UI, FS(9)), bg=CARD, fg=TXT).place(x=sp(16), y=sp(37))
 bank_var = StringVar(value=RANDOM_TEXT)
-bank_box = ttk.Combobox(cardBank, textvariable=bank_var, state="readonly",
-                        values=[RANDOM_TEXT] + [b["name"] for b in BANKS], font=(F_UI, 9))
-bank_box.place(x=74, y=30, width=196, height=26)
-Label(cardBank, text="卡类型", font=(F_UI, 8), bg=CARD, fg=SUB).place(x=280, y=35)
+bank_hint_var = StringVar(value=BANK_HINT_DEFAULT)
+bank_hint = Label(cardBank, textvariable=bank_hint_var, font=(F_UI, FS(7)),
+                  bg=CARD, fg=SUB, anchor="w", justify="left")
+bank_hint.place(x=sp(16), y=sp(96), width=sp(500))
+bank_search = BankSearch(cardBank, 48, 32, 200, 28, bank_var)
+Label(cardBank, text="卡类型", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(256), y=sp(37))
 card_type_var = StringVar(value=RANDOM_TEXT)
-type_box = ttk.Combobox(cardBank, textvariable=card_type_var, state="readonly",
-                        values=[RANDOM_TEXT, "借记卡", "信用卡", "准贷记卡", "预付费卡"],
-                        font=(F_UI, 9))
-type_box.place(x=330, y=30, width=86, height=26)
-Label(cardBank, text="随机为不限", font=(F_UI, 7), bg=CARD, fg=SUB).place(x=422, y=35)
+type_box = make_combo(cardBank, card_type_var,
+                      [RANDOM_TEXT, "借记卡", "信用卡", "准贷记卡", "预付费卡"],
+                      298, 32, 92)
 EditText5 = out_box(cardBank, 14, 64, 404, 30)
 
+CARD_TYPE_CODE = {v: k for k, v in CARD_TYPES.items()}
 
+
+# ---------------- 生成动作 ----------------
 def deleteValue1():
-    """清空三证合一文本框"""
     EditText.delete(1.0, END)
 
 
 def deleteValue2():
-    """清空组织机构代码文本框"""
     EditText1.delete(1.0, END)
 
 
 def deleteValue3():
-    """清空身份证号文本框"""
     EditText2.delete(1.0, END)
 
 
 def deleteValue4():
-    """清空营业执照注册号文本框"""
     EditText3.delete(1.0, END)
 
 
 def deleteValue5():
-    """清空手机号文本框"""
     EditText4.delete(1.0, END)
 
 
 def deleteValue6():
-    """清空银行卡号文本框"""
     EditText5.delete(1.0, END)
 
 
+def _area_of(prov, city, dist):
+    """把三级下拉的名称转换为 2 / 4 / 6 位代码，未选（随机）返回空串"""
+    pcode = ccode = dcode = ""
+    for pc, pn, cs in PROVINCES:
+        if pn == prov:
+            pcode = pc
+            for c in cs:
+                if c["name"] == city:
+                    ccode = c["code"]
+                    for d in (c.get("children") or []):
+                        if d["name"] == dist:
+                            dcode = d["code"]
+                    break
+            break
+    return pcode, ccode, dcode
+
+
+def current_area():
+    """身份证地址码"""
+    return build_area6(*_area_of(prov_var.get(), city_var.get(), dist_var.get()))
+
+
+def biz_area():
+    """企业类号码地址码"""
+    return build_area6(*_area_of(bprov_var.get(), bcity_var.get(), bdist_var.get()))
+
+
+def refresh_area(*_):
+    """地区选择变化后更新身份证卡片内的地址码提示"""
+    try:
+        _pc, _cc, _dc = _area_of(prov_var.get(), city_var.get(), dist_var.get())
+        code = _dc or _cc or _pc
+        id_hint_var.set(("地址码 %s · 年/月/日可手输" % code) if code else ID_HINT_DEFAULT)
+    except Exception:
+        id_hint_var.set(ID_HINT_DEFAULT)
+
+
+def bank_hint_update(text=None):
+    """银行输入变化时实时给出匹配结果或无匹配提示"""
+    if text is None:
+        text = bank_var.get()
+    bank, tip = resolve_bank(text)
+    if bank is not None:
+        bank_hint_var.set(tip or ("已匹配：%s" % bank["name"]))
+        bank_hint.configure(fg=SUCCESS)
+    elif tip:
+        bank_hint_var.set(tip)
+        bank_hint.configure(fg=DANGER)
+    else:
+        bank_hint_var.set(BANK_HINT_DEFAULT)
+        bank_hint.configure(fg=SUB)
+
+
 def printtext1():
-    """三证合一文本框：区划码跟随企业类号码地区选择"""
     EditText.insert(0.0, create_social_credit(biz_area()))
 
 
 def printtext2():
-    """组织机构代码文本框：按“带横线”勾选输出 8-1 或 9 位连写"""
     code = create_organization().replace("-", "")
     EditText1.insert(0.0, (code[:8] + "-" + code[-1]) if hyphen_var.get() else code)
 
 
 def printtext3():
-    """身份证号码文本框"""
-    birthday = get_birthday()
-    if birthday is None:
-        return
-    num, err = create_id_number(current_area(), birthday, sex_var.get())
+    num, err = create_id_number(current_area(), get_birthday(), sex_var.get())
     if err:
-        messagebox.showwarning(title="提示", message=err)
+        messagebox.showwarning("生成失败", err)
         return
     EditText2.insert(0.0, num)
 
 
 def printtext4():
-    """营业执照注册号文本框：登记机关区划码跟随企业类号码地区选择"""
     EditText3.insert(0.0, create_business_license(biz_area()))
 
 
 def printtext5():
-    """手机号文本框：按手机号段的省 / 市与运营商生成"""
     prov = phone_prov_var.get()
     city = phone_city_var.get()
     isp = phone_isp_var.get()
@@ -1187,265 +1677,166 @@ def printtext5():
                             "" if city == RANDOM_TEXT else city,
                             "" if isp == RANDOM_TEXT else isp)
     if err:
-        messagebox.showwarning(title="提示", message=err)
+        messagebox.showwarning("生成失败", err)
         return
     EditText4.insert(0.0, num)
 
 
-CARD_TYPE_CODE = {v: k for k, v in CARD_TYPES.items()}
-
-
 def printtext6():
-    """银行卡号文本框：按所选银行（及卡类型）的 BIN 前缀生成"""
-    name = bank_var.get()
-    code = ""
-    if name != RANDOM_TEXT:
-        for b in BANKS:
-            if b["name"] == name:
-                code = b["code"]
-                break
+    """银行卡：先解析手输的银行（模糊匹配），无匹配按随机处理并给出可见提示"""
+    bank, tip = resolve_bank(bank_var.get())
+    if bank is not None:
+        bank_hint_var.set(tip or ("已匹配：%s" % bank["name"]))
+        bank_hint.configure(fg=SUCCESS)
+    elif tip:
+        bank_hint_var.set(tip)
+        bank_hint.configure(fg=DANGER)
+    else:
+        bank_hint_var.set(BANK_HINT_DEFAULT)
+        bank_hint.configure(fg=SUB)
     ctype = card_type_var.get()
-    num, err = create_bank_card(code, "" if ctype == RANDOM_TEXT else CARD_TYPE_CODE.get(ctype, ""))
+    num, err = create_bank_card(bank["code"] if bank else "",
+                                "" if ctype == RANDOM_TEXT else CARD_TYPE_CODE.get(ctype, ""))
     if err:
-        messagebox.showwarning(title="提示", message=err)
+        messagebox.showwarning("生成失败", err)
         return
     EditText5.insert(0.0, num)
 
 
-Bu1 = flat_btn(cardBiz, "生 成", (lambda: [deleteValue1(), printtext1()]), 394, 74, 122, 32)
-Bu4 = flat_btn(cardBiz, "生 成", (lambda: [deleteValue4(), printtext4()]), 394, 114, 122, 32)
-Bu2 = flat_btn(cardBiz, "生 成", (lambda: [deleteValue2(), printtext2()]), 394, 154, 122, 32)
-Bu3 = flat_btn(card3, "生 成", (lambda: [deleteValue3(), printtext3()]), 410, 30, 108, 32)
-Bu5 = flat_btn(cardPhone, "生 成", (lambda: [deleteValue5(), printtext5()]), 436, 64, 80, 30)
-Bu6 = flat_btn(cardBank, "生 成", (lambda: [deleteValue6(), printtext6()]), 436, 64, 80, 30)
-prov_var = StringVar(value=RANDOM_TEXT)
-city_var = StringVar(value=RANDOM_TEXT)
-dist_var = StringVar(value=RANDOM_TEXT)
-area_var = StringVar(value="")          # 最终 6 位地址码
-year_var = StringVar(value=RANDOM_TEXT)
-month_var = StringVar(value=RANDOM_TEXT)
-day_var = StringVar(value=RANDOM_TEXT)
-sex_var = StringVar(value="随机")
-
-# 号码框与下方参数之间的分隔线（同一卡片内分区）
-Frame(card3, bg=CARD_BD).place(x=14, y=70, width=504, height=1)
-
-# ---------------- 地区：省 / 市 / 区县 三级联动 ----------------
-Label(card3, text="地区", font=(F_UI, 9), bg=CARD, fg=TXT).place(x=14, y=83)
-prov_box = ttk.Combobox(card3, textvariable=prov_var, state="readonly",
-                        values=[RANDOM_TEXT] + [name for _, name, _ in PROVINCES],
-                        font=(F_UI, 9))
-prov_box.place(x=74, y=78, width=104, height=26)
-Label(card3, text="省", font=(F_UI, 8), bg=CARD, fg=SUB).place(x=182, y=83)
-city_box = ttk.Combobox(card3, textvariable=city_var, state="readonly",
-                        values=[RANDOM_TEXT], font=(F_UI, 9))
-city_box.place(x=196, y=78, width=104, height=26)
-Label(card3, text="市", font=(F_UI, 8), bg=CARD, fg=SUB).place(x=304, y=83)
-dist_box = ttk.Combobox(card3, textvariable=dist_var, state="readonly",
-                        values=[RANDOM_TEXT], font=(F_UI, 9))
-dist_box.place(x=318, y=78, width=116, height=26)
-Label(card3, text="区", font=(F_UI, 8), bg=CARD, fg=SUB).place(x=438, y=83)
-
-# ---------------- 出生日期（年 / 月 / 日 下拉，与地区样式一致）+ 性别 ----------------
-Label(card3, text="出生日期", font=(F_UI, 9), bg=CARD, fg=TXT).place(x=14, y=117)
-year_box = ttk.Combobox(card3, textvariable=year_var, state="normal",
-                        values=[RANDOM_TEXT] + [str(y) for y in range(YEAR_MAX, YEAR_MIN - 1, -1)],
-                        font=(F_UI, 9))
-year_box.place(x=74, y=112, width=104, height=26)
-Label(card3, text="年", font=(F_UI, 8), bg=CARD, fg=SUB).place(x=182, y=117)
-month_box = ttk.Combobox(card3, textvariable=month_var, state="normal",
-                         values=[RANDOM_TEXT] + ["%02d" % m for m in range(1, 13)],
-                         font=(F_UI, 9))
-month_box.place(x=196, y=112, width=104, height=26)
-Label(card3, text="月", font=(F_UI, 8), bg=CARD, fg=SUB).place(x=304, y=117)
-day_box = ttk.Combobox(card3, textvariable=day_var, state="normal",
-                       values=[RANDOM_TEXT] + ["%02d" % d for d in range(1, 32)],
-                       font=(F_UI, 9))
-day_box.place(x=318, y=112, width=116, height=26)
-Label(card3, text="日", font=(F_UI, 8), bg=CARD, fg=SUB).place(x=438, y=117)
-Label(card3, text="可直接输入", font=(F_UI, 7), bg=CARD, fg=SUB).place(x=458, y=117)
-Label(card3, text="性别", font=(F_UI, 9), bg=CARD, fg=TXT).place(x=14, y=151)
-sex_box = ttk.Combobox(card3, textvariable=sex_var, state="readonly",
-                       values=["随机", "男", "女"], font=(F_UI, 9))
-sex_box.place(x=74, y=146, width=104, height=26)
-def _area_of(prov, city, dist):
-    """
-    按一组三级下拉选择即时计算 6 位地址码并返回。
-    三级均为“随机”时，每次生成都会重新从真实区县中抽取一个，
-    因此连续生成会出现不同的真实地区码，而不是固定同一个。
-    """
-    pcode, children = (PROV_BY_NAME.get(prov, ("", [])))
-    ccode, dchildren = ("", [])
-    for c in children:
-        if c["name"] == city:
-            ccode, dchildren = c["code"], c.get("children") or []
-            break
-    dcode = ""
-    for d in dchildren:
-        if d["name"] == dist:
-            dcode = d["code"]
-            break
-    return build_area6(pcode if prov != RANDOM_TEXT else "",
-                       ccode if city != RANDOM_TEXT else "",
-                       dcode)
-
-
-def current_area():
-    """身份证地区：按身份证卡片的三级下拉即时计算 6 位地址码"""
-    return _area_of(prov_var.get(), city_var.get(), dist_var.get())
-
-
-def biz_area():
-    """企业类号码地区：按企业类号码地区卡片的三级下拉即时计算 6 位地址码"""
-    return _area_of(bprov_var.get(), bcity_var.get(), bdist_var.get())
-
-
-def refresh_area(*_):
-    """刷新地址码显示状态（生成时以 current_area() 实时计算为准）"""
-    area_var.set(current_area())
-
-
-def _pick_int(raw):
-    """把下拉框 / 输入框文本解析为整数；“随机”、空串、无数字字符返回 None"""
+# ---------------- 出生日期 ----------------
+def _norm_year(raw):
+    """年份规范化：支持 4 位年与 2 位年；非法返回 None，空返回空串"""
     t = (raw or "").strip()
-    if t in ("", RANDOM_TEXT):
+    if not t or t == RANDOM_TEXT:
+        return ""
+    if not t.isdigit():
         return None
-    dg = re.sub(r"\D", "", t)
-    return int(dg) if dg else None
-
-
-def _birth_warn(alert, msg):
-    if alert:
-        messagebox.showwarning(title="提示", message=msg)
-    return None
+    if len(t) == 2:
+        y = (1900 if int(t) > 40 else 2000) + int(t)
+    elif len(t) == 4:
+        y = int(t)
+    else:
+        return None
+    return y if YEAR_MIN <= y <= YEAR_MAX else None
 
 
 def on_date_change(*_):
-    """年 / 月变化（含手输）时收窄“日”的候选范围，避免出现 2 月 30 日之类的组合"""
-    yi = _pick_int(year_var.get())
-    mi = _pick_int(month_var.get())
-    days = 31
-    if mi is not None and 1 <= mi <= 12:
-        base_y = yi if (yi is not None and YEAR_MIN <= yi <= YEAR_MAX) else 2000
-        days = days_in_month(base_y, mi)
-    day_box["values"] = [RANDOM_TEXT] + ["%02d" % d for d in range(1, days + 1)]
-    cur = _pick_int(day_var.get())
-    if cur is not None and cur > days:
-        day_var.set("%02d" % days)
-
-
-def _split_whole_date():
-    """年份框里若被整串粘入日期（19900101 / 1990-1-1 / 1990年1月1日），自动拆分到月 / 日"""
-    raw = year_var.get().strip()
-    if raw in ("", RANDOM_TEXT):
-        return False
-    digits = re.sub(r"\D", "", raw)
-    if len(digits) < 6 and not re.search(r"[^\d]", raw):
-        return False
-    nb = normalize_birth(raw)
-    if nb and len(nb) == 8:
-        year_var.set(nb[0:4])
-        month_var.set(nb[4:6])
-        day_var.set(nb[6:8])
-        on_date_change()
-        return True
-    return False
+    """年 / 月变化后刷新“日”的可选范围"""
+    try:
+        y = int(year_var.get())
+    except Exception:
+        y = 2000
+    try:
+        m = int(month_var.get())
+    except Exception:
+        m = 1
+    if m < 1 or m > 12:
+        m = 1
+    nmax = days_in_month(y, m)
+    day_box["values"] = [RANDOM_TEXT] + ["%02d" % d for d in range(1, nmax + 1)]
+    d = day_var.get()
+    if d.isdigit() and int(d) > nmax:
+        day_var.set(RANDOM_TEXT)
 
 
 def commit_year(*_):
-    """年份框提交：整串日期自动拆分；只填年份则保留；两位年份按 1940 分界补全"""
-    if _split_whole_date():
-        return
-    raw = year_var.get().strip()
-    if raw in ("", RANDOM_TEXT):
+    """年份输入规范化：支持整串日期（19900101 / 1990-1-1 / 1990年1月1日）自动拆分"""
+    raw = (year_var.get() or "").strip()
+    if raw and raw != RANDOM_TEXT:
+        whole = normalize_birth(raw)
+        if whole and len(whole) == 8:
+            year_var.set(whole[:4])
+            month_var.set(whole[4:6])
+            day_var.set(whole[6:8])
+            on_date_change()
+            refresh_area()
+            return
+    y = _norm_year(raw)
+    if y is None:
+        messagebox.showwarning("出生日期", "年份需在 %d 至 %d 之间，已恢复为随机。"
+                               % (YEAR_MIN, YEAR_MAX))
         year_var.set(RANDOM_TEXT)
-        on_date_change()
-        return
-    dg = re.sub(r"\D", "", raw)
-    if len(dg) == 2:
-        year_var.set("%04d" % ((1900 if int(dg) > 40 else 2000) + int(dg)))
-    elif dg:
-        year_var.set(dg)
+    elif y == "":
+        year_var.set(RANDOM_TEXT)
     else:
-        year_var.set(RANDOM_TEXT)
+        year_var.set(str(y))
     on_date_change()
+    refresh_area()
 
 
 def commit_month(*_):
-    """月份框提交：数字自动补零为两位，越界值保留待生成时提示"""
-    raw = month_var.get().strip()
-    if raw in ("", RANDOM_TEXT):
+    """月份输入规范化"""
+    raw = (month_var.get() or "").strip()
+    if not raw or raw == RANDOM_TEXT:
         month_var.set(RANDOM_TEXT)
         on_date_change()
         return
-    dg = re.sub(r"\D", "", raw)
-    if dg and 1 <= int(dg) <= 12:
-        month_var.set("%02d" % int(dg))
-    elif not dg:
+    if raw.isdigit() and 1 <= int(raw) <= 12:
+        month_var.set("%02d" % int(raw))
+    else:
+        messagebox.showwarning("出生日期", "月份需在 1 至 12 之间，已恢复为随机。")
         month_var.set(RANDOM_TEXT)
     on_date_change()
 
 
 def commit_day(*_):
-    """日框提交：数字自动补零为两位，超出当月天数时夹到当月最后一天"""
-    raw = day_var.get().strip()
-    if raw in ("", RANDOM_TEXT):
+    """日期输入规范化（按年月校验天数）"""
+    raw = (day_var.get() or "").strip()
+    if not raw or raw == RANDOM_TEXT:
         day_var.set(RANDOM_TEXT)
-        on_date_change()
         return
-    dg = re.sub(r"\D", "", raw)
-    if dg and 1 <= int(dg) <= 31:
-        day_var.set("%02d" % int(dg))
-    elif not dg:
+    try:
+        y = int(year_var.get())
+    except Exception:
+        y = 2000
+    try:
+        m = int(month_var.get())
+    except Exception:
+        m = 1
+    if m < 1 or m > 12:
+        m = 1
+    nmax = days_in_month(y, m)
+    if raw.isdigit() and 1 <= int(raw) <= nmax:
+        day_var.set("%02d" % int(raw))
+    else:
+        messagebox.showwarning("出生日期", "该月日期需在 1 至 %d 之间，已恢复为随机。" % nmax)
         day_var.set(RANDOM_TEXT)
-    on_date_change()
 
 
-for _b in (year_box, month_box, day_box):
-    _b.bind("<<ComboboxSelected>>", on_date_change)
-    _b.bind("<FocusOut>", lambda e: (commit_year(), commit_month(), commit_day()))
-    _b.bind("<Return>", lambda e: (commit_year(), commit_month(), commit_day()))
-
-
-def get_birthday(alert=True):
-    """
-    读取出生日期（支持下拉选择与手工输入）：
-      三框均为“随机” → 返回 ""（由生成逻辑随机取整段生日）
-      只填了部分       → 未填的年份 / 月份 / 日在合法范围内随机补齐
-      组合非法 / 年份越界 → 返回 None（已弹提示）
-    返回 8 位 YYYYMMDD 字符串
-    """
-    _split_whole_date()
-    yi = _pick_int(year_var.get())
-    mi = _pick_int(month_var.get())
-    di = _pick_int(day_var.get())
-    if yi is None and mi is None and di is None:
+def get_birthday():
+    """读取年 / 月 / 日控件，返回 8 位 YYYYMMDD；未完整填写返回空串（随机）"""
+    y = (year_var.get() or "").strip()
+    m = (month_var.get() or "").strip()
+    d = (day_var.get() or "").strip()
+    # 仅当「年」框内是整串日期（19900101 / 1990-1-1 / 900101 等）时才整体解析；
+    # 纯 4 位年份必须与月 / 日下拉框组合，否则选 1990 会被当成 1990-01-01
+    if y and y != RANDOM_TEXT and not (y.isdigit() and len(y) == 4):
+        whole = normalize_birth(y)
+        if whole:
+            return whole
+    yi = _norm_year(y)
+    if not yi:
         return ""
-    if mi is not None and not (1 <= mi <= 12):
-        return _birth_warn(alert, "出生月份请填写 1 ~ 12 之间的数字。")
-    if yi is not None and not (YEAR_MIN <= yi <= YEAR_MAX):
-        return _birth_warn(alert, "出生年份请填写 %d ~ %d 之间的四位年份。"
-                                  % (YEAR_MIN, YEAR_MAX))
-    if mi is None:
-        base_y = yi if yi is not None else 2000
-        months = [m for m in range(1, 13) if di is None or valid_date(base_y, m, di)]
-        mi = random.choice(months or list(range(1, 13)))
-    if yi is None:
-        lo, hi = 1960, min(2005, YEAR_MAX)
-        years = [y for y in range(lo, hi + 1) if valid_date(y, mi, di if di is not None else 1)]
-        yi = random.choice(years or [random.randint(lo, hi)])
-    if di is None:
-        di = random.randint(1, days_in_month(yi, mi))
-    if not valid_date(yi, mi, di):
-        return _birth_warn(alert, "%d 年 %d 月没有 %d 日，请调整出生日期。" % (yi, mi, di))
+    # 月 / 日为「随机」时，在「年」范围内随机取月、在当月天数内随机取日（不再固定为 1 月 1 日）
+    mi = int(m) if (m and m != RANDOM_TEXT and m.isdigit()) else 0
+    if not (1 <= mi <= 12):
+        mi = random.randint(1, 12)
+    nmax = days_in_month(yi, mi)
+    di = int(d) if (d and d != RANDOM_TEXT and d.isdigit()) else 0
+    if not (1 <= di <= nmax):
+        di = random.randint(1, nmax)
     return "%04d%02d%02d" % (yi, mi, di)
 
 
-
+# ---------------- 下拉联动 ----------------
 def on_prov_change(*_):
     prov = prov_var.get()
-    children = PROV_BY_NAME.get(prov, ("", []))[1]
-    city_box["values"] = [RANDOM_TEXT] + [c["name"] for c in children]
+    cities = []
+    for pc, pn, cs in PROVINCES:
+        if pn == prov:
+            cities = [c["name"] for c in cs]
+            break
+    city_box["values"] = [RANDOM_TEXT] + cities
     city_var.set(RANDOM_TEXT)
     dist_box["values"] = [RANDOM_TEXT]
     dist_var.set(RANDOM_TEXT)
@@ -1453,117 +1844,589 @@ def on_prov_change(*_):
 
 
 def on_city_change(*_):
-    prov = prov_var.get()
-    city = city_var.get()
-    children = PROV_BY_NAME.get(prov, ("", []))[1]
-    dchildren = []
-    for c in children:
-        if c["name"] == city:
-            dchildren = c.get("children") or []
+    prov, city = prov_var.get(), city_var.get()
+    dists = []
+    for pc, pn, cs in PROVINCES:
+        if pn == prov:
+            for c in cs:
+                if c["name"] == city:
+                    dists = [d["name"] for d in (c.get("children") or [])]
+                    break
             break
-    dist_box["values"] = [RANDOM_TEXT] + [d["name"] for d in dchildren]
+    dist_box["values"] = [RANDOM_TEXT] + dists
     dist_var.set(RANDOM_TEXT)
     refresh_area()
 
 
-prov_box.bind("<<ComboboxSelected>>", on_prov_change)
-city_box.bind("<<ComboboxSelected>>", on_city_change)
-dist_box.bind("<<ComboboxSelected>>", refresh_area)
+def on_dist_change(*_):
+    refresh_area()
 
 
-
-# ---------------- 企业类号码地区：省 / 市 / 区县 三级联动 ----------------
 def on_bprov_change(*_):
-    """省变化：刷新市候选，市 / 区复位为“随机”"""
-    children = PROV_BY_NAME.get(bprov_var.get(), ("", []))[1]
-    bcity_box["values"] = [RANDOM_TEXT] + [c["name"] for c in children]
+    prov = bprov_var.get()
+    cities = []
+    for pc, pn, cs in PROVINCES:
+        if pn == prov:
+            cities = [c["name"] for c in cs]
+            break
+    bcity_box["values"] = [RANDOM_TEXT] + cities
     bcity_var.set(RANDOM_TEXT)
     bdist_box["values"] = [RANDOM_TEXT]
     bdist_var.set(RANDOM_TEXT)
 
 
 def on_bcity_change(*_):
-    """市变化：刷新区县候选，区复位为“随机”"""
-    children = PROV_BY_NAME.get(bprov_var.get(), ("", []))[1]
-    dchildren = []
-    for c in children:
-        if c["name"] == bcity_var.get():
-            dchildren = c.get("children") or []
+    prov, city = bprov_var.get(), bcity_var.get()
+    dists = []
+    for pc, pn, cs in PROVINCES:
+        if pn == prov:
+            for c in cs:
+                if c["name"] == city:
+                    dists = [d["name"] for d in (c.get("children") or [])]
+                    break
             break
-    bdist_box["values"] = [RANDOM_TEXT] + [d["name"] for d in dchildren]
+    bdist_box["values"] = [RANDOM_TEXT] + dists
     bdist_var.set(RANDOM_TEXT)
 
 
-bprov_box.bind("<<ComboboxSelected>>", on_bprov_change)
-bcity_box.bind("<<ComboboxSelected>>", on_bcity_change)
-
-
-
 def on_phone_prov_change(*_):
-    """手机号地区：省变化时刷新市候选（取自手机号段数据）"""
     prov = phone_prov_var.get()
     cities = list((PHONE_DATA.get(prov) or {}).keys()) if prov != RANDOM_TEXT else []
     phone_city_box["values"] = [RANDOM_TEXT] + cities
     phone_city_var.set(RANDOM_TEXT)
+    isp_box["values"] = [RANDOM_TEXT] + PHONE_ISPS
+    phone_isp_var.set(RANDOM_TEXT)
 
 
-phone_prov_box.bind("<<ComboboxSelected>>", on_phone_prov_change)
+def on_phone_city_change(*_):
+    prov, city = phone_prov_var.get(), phone_city_var.get()
+    isps = list(PHONE_ISPS)
+    if prov != RANDOM_TEXT and city != RANDOM_TEXT:
+        m = (PHONE_DATA.get(prov) or {}).get(city) or {}
+        sub = [i for i in PHONE_ISPS if i in m]
+        if sub:
+            isps = sub
+    isp_box["values"] = [RANDOM_TEXT] + isps
+    if phone_isp_var.get() not in ([RANDOM_TEXT] + isps):
+        phone_isp_var.set(RANDOM_TEXT)
+
+
+# ---------------- 生成按钮 ----------------
+def _gen(box, func):
+    """清空目标框并重新生成"""
+    box.delete(1.0, END)
+    func()
+
+
+flat_btn(cardBiz, "生 成", lambda: _gen(EditText, printtext1), 398, 80, 120, 32)
+flat_btn(cardBiz, "生 成", lambda: _gen(EditText3, printtext4), 398, 120, 120, 32)
+flat_btn(cardBiz, "生 成", lambda: _gen(EditText1, printtext2), 398, 160, 120, 32)
+flat_btn(card3, "生 成", lambda: _gen(EditText2, printtext3), 414, 32, 104, 32)
+flat_btn(cardPhone, "生 成", lambda: _gen(EditText4, printtext5), 426, 64, 92, 30)
+flat_btn(cardBank, "生 成", lambda: _gen(EditText5, printtext6), 426, 64, 92, 30)
 
 
 def reset_all():
-    """重置：清空六个号码框，生日 / 性别 / 各地区与运营商 / 银行恢复随机"""
-    deleteValue1()
-    deleteValue2()
-    deleteValue3()
-    deleteValue4()
-    deleteValue5()
-    deleteValue6()
-    hyphen_var.set(True)
+    """重置：清空全部结果并恢复所有选择为随机"""
+    for box in (EditText, EditText1, EditText2, EditText3, EditText4, EditText5):
+        box.delete(1.0, END)
     year_var.set(RANDOM_TEXT)
     month_var.set(RANDOM_TEXT)
     day_var.set(RANDOM_TEXT)
-    on_date_change()
-    sex_var.set("随机")
+    sex_var.set(RANDOM_TEXT)
     prov_var.set(RANDOM_TEXT)
     on_prov_change()
     bprov_var.set(RANDOM_TEXT)
     on_bprov_change()
     phone_prov_var.set(RANDOM_TEXT)
     on_phone_prov_change()
-    phone_isp_var.set(RANDOM_TEXT)
     bank_var.set(RANDOM_TEXT)
     card_type_var.set(RANDOM_TEXT)
+    bank_hint_var.set(BANK_HINT_DEFAULT)
+    bank_hint.configure(fg=SUB)
+    refresh_area()
 
 
-# 标题栏右侧按钮
-flat_btn(hdr, "数据更新", data_manager, 304, 16, 80, 30, bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, 9))
-flat_btn(hdr, "关 于", about1, 390, 16, 78, 30, bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, 9))
-flat_btn(hdr, "重 置", reset_all, 476, 16, 70, 30, bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, 9))
+# ---------------- 数据来源窗口 ----------------
+# ===== 内置离线数据基线（V2.8） =====
+# 三类数据随程序内置：断网即可用；联网更新为可选增强，只用于补数据新鲜度。
+DISTRICT_VERSION = "2023 年版"          # 民政部《县以上行政区划代码》2023 年版
+DATA_FILES = ("pca-code.json", "banks.json", "phonearea.json")
+OFFLINE_NOTE = ("以上三类数据随程序内置，断网可用；联网更新为可选增强，"
+                "不联网也能生成全部六类号码。")
 
-# ---------------- 底部声明：滚动字幕 ----------------
-TIP_TEXT = ("【声明】本工具生成的证件号、手机号、银行卡号均为随机虚构，仅供软件测试与系统联调使用。"
-            "严禁用于伪造证件、冒用他人身份、绕过实名认证或金融欺诈等违法违规用途，违者责任自负。")
-Frame(window, bg=CARD_BD).place(x=14, y=676, width=532, height=1)
-tip_canvas = Canvas(window, height=26, bg=BG, highlightthickness=0, bd=0)
-tip_canvas.place(x=0, y=680, width=WW, height=26)
-tip_item = tip_canvas.create_text(WW, 13, text=TIP_TEXT, anchor="w",
-                                  font=(F_UI, 8), fill=DANGER)
+
+def _file_mdate(name):
+    """数据文件修改日期（取自运行时目录或内置资源）"""
+    try:
+        p = data_path(name)
+        return time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(p)))
+    except Exception:
+        return "—"
+
+
+def _read_json_file(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def bundled_path(name):
+    """内置数据文件路径（打包内置资源 / 源码目录），不含运行时更新文件"""
+    return resource_path(name)
+
+
+def bundled_meta(name):
+    """内置数据文件自带的 meta（第三方数据含 updated 字段）"""
+    raw = _read_json_file(bundled_path(name))
+    if isinstance(raw, dict) and isinstance(raw.get("meta"), dict):
+        return raw["meta"]
+    return {}
+
+
+def bundled_date(name):
+    """内置数据版本日期：行政区划取民政部版本号，其余取数据文件 meta.updated"""
+    if name == "pca-code.json":
+        return DISTRICT_VERSION
+    return str(bundled_meta(name).get("updated") or "—")
+
+
+def runtime_file(name):
+    """运行时（联网更新后）的数据文件路径，未更新过则为空串"""
+    try:
+        p = os.path.join(user_data_dir(), name)
+    except Exception:
+        return ""
+    return p if os.path.exists(p) else ""
+
+
+def current_date(name):
+    """当前生效数据的版本日期：已联网更新取更新文件，否则与内置相同"""
+    p = runtime_file(name)
+    if not p:
+        return bundled_date(name)
+    raw = _read_json_file(p)
+    meta = raw.get("meta") if isinstance(raw, dict) and isinstance(raw.get("meta"), dict) else {}
+    return str(meta.get("updated") or bundled_date(name))
+
+
+def _payload_equal(name, pa, pb):
+    """比对两份数据文件的数据体（忽略 meta 字段与排版差异）"""
+    a, b = _read_json_file(pa), _read_json_file(pb)
+    if a is None or b is None:
+        return False
+    if name == "pca-code.json":
+        try:
+            return normalize_districts(a) == normalize_districts(b)
+        except Exception:
+            return False
+    key = "banks" if isinstance(a, dict) and "banks" in a else "data"
+    try:
+        return a.get(key) == b.get(key)
+    except Exception:
+        return False
+
+
+def data_status(name):
+    """内置数据与本地更新数据的关系：内置（未更新）/ 一致 / 已更新"""
+    p = runtime_file(name)
+    if not p:
+        return "内置"
+    return "一致" if _payload_equal(name, bundled_path(name), p) else "已更新"
+
+
+def bins_total_all():
+    """当前生效的银行卡 BIN 条数"""
+    return sum(len(b.get("bins") or []) for b in BANKS)
+
+
+def seg_total_all():
+    """当前生效的手机号段条数"""
+    total = 0
+    for prov in (PHONE_DATA or {}).values():
+        for city in (prov or {}).values():
+            for segs in (city or {}).values():
+                total += len(segs or [])
+    return total
+
+
+def offline_baseline_note():
+    """内置离线数据的一致性说明（数据窗口与关于窗口共用）"""
+    dates = tuple(current_date(n) for n in DATA_FILES)
+    changed = [n for n in DATA_FILES if data_status(n) == "已更新"]
+    if changed:
+        return ("当前生效：本机联网更新的数据（区划 %s、银行 %s、号段 %s），"
+                "与内置版本存在差异，按本机更新数据生效。" % dates)
+    return ("当前生效：内置数据（区划 %s、银行 %s、号段 %s）；"
+            "与联网更新版本比对：一致，无需更新即可使用。" % dates)
+
+
+def baseline_status_text():
+    """整体一致性状态（关于窗口用）"""
+    sts = [data_status(n) for n in DATA_FILES]
+    if "已更新" in sts:
+        return "本机联网更新数据与内置版本存在差异，当前按更新数据生效。"
+    return "内置数据与本机联网更新后的版本已比对一致（地区 31 省 / 342 市 / %d 个区县、"\
+           "银行 %d 家 / %d 个 BIN、号段 %d 个）。" % (
+               len(ALL_DISTRICT_CODES), len(BANKS), bins_total_all(), seg_total_all())
+
+
+def data_manager():
+    """数据来源窗口：展示来源性质、记录数、内置数据版本日期与离线可用性"""
+    win = Toplevel(window)
+    win.title("数据来源与内置离线数据")
+    win.configure(bg=BG)
+    win.resizable(False, False)
+    win.transient(window)
+    apply_icon(win)
+    W, H = sp(620), sp(404)
+    win.geometry("%dx%d+%d+%d" % (W, H,
+                                  window.winfo_rootx() + sp(24),
+                                  window.winfo_rooty() + sp(70)))
+
+    Label(win, text="数据来源与内置离线数据", font=(F_UI, FS(12), "bold"),
+          bg=BG, fg=TXT).place(x=sp(16), y=sp(12))
+    Label(win, text="行政区划取国家民政部官网（官方来源）；手机号段与银行卡 BIN 为第三方开源库"
+                    "（非官方来源），仅供参考。",
+          font=(F_UI, FS(8)), bg=BG, fg=SUB, justify="left"
+          ).place(x=sp(16), y=sp(38))
+
+    frame = Frame(win, bg=CARD, highlightbackground=CARD_BD, highlightthickness=1)
+    frame.place(x=sp(16), y=sp(64), width=sp(588), height=sp(146))
+
+    cols = ((14, "数据类别"), (92, "来源名称"), (266, "性质"), (318, "记录数"), (502, "内置版本日期"))
+    for cx, ct in cols:
+        Label(frame, text=ct, font=(F_UI, FS(8), "bold"), bg=CARD, fg=SUB
+              ).place(x=sp(cx), y=sp(8))
+    Frame(frame, bg=CARD_BD).place(x=sp(8), y=sp(27), width=sp(572), height=1)
+
+    row_labels = []
+
+    def add_row(idx, cat, src, official, cnt, bdate):
+        y = 34 + idx * 32
+        cells = []
+        cells.append(Label(frame, text=cat, font=(F_UI, FS(9), "bold"),
+                           bg=CARD, fg=TXT, anchor="w"))
+        cells[-1].place(x=sp(14), y=sp(y), width=sp(74))
+        cells.append(Label(frame, text=src, font=(F_UI, FS(8)),
+                           bg=CARD, fg=TXT, anchor="w"))
+        cells[-1].place(x=sp(92), y=sp(y + 2), width=sp(170))
+        cells.append(Label(frame, text=("官方" if official else "非官方"),
+                           font=(F_UI, FS(8), "bold"), bg=CARD,
+                           fg=(SUCCESS if official else "#B9770E"), anchor="w"))
+        cells[-1].place(x=sp(266), y=sp(y + 2), width=sp(46))
+        cells.append(Label(frame, text=cnt, font=(F_UI, FS(8)),
+                           bg=CARD, fg=SUB, anchor="w"))
+        cells[-1].place(x=sp(318), y=sp(y + 2), width=sp(180))
+        cells.append(Label(frame, text=bdate, font=(F_UI, FS(8)),
+                           bg=CARD, fg=SUB, anchor="w"))
+        cells[-1].place(x=sp(502), y=sp(y + 2), width=sp(78))
+        row_labels.append(cells)
+
+    def rebuild_rows():
+        for cells in row_labels:
+            for c in cells:
+                c.destroy()
+        del row_labels[:]
+        add_row(0, "行政区划", "中华人民共和国民政部官网", True,
+                "%d 省 / %d 市 / %d 区县" % (len(PROVINCES),
+                                             sum(len(cs) for _c, _n, cs in PROVINCES),
+                                             len(ALL_DISTRICT_CODES)),
+                bundled_date("pca-code.json"))
+        add_row(1, "银行卡 BIN", "GitHub · conf2t/bcbc", False,
+                "%d 家 / %d 个 BIN" % (len(BANKS), bins_total_all()),
+                bundled_date("banks.json"))
+        add_row(2, "手机号段", "GitHub · ALI1416/phone2region", False,
+                "%d 个号段" % seg_total_all(), bundled_date("phonearea.json"))
+
+    rebuild_rows()
+
+    info = Frame(win, bg=CARD, highlightbackground=CARD_BD, highlightthickness=1)
+    info.place(x=sp(16), y=sp(218), width=sp(588), height=sp(84))
+    Label(info, text="内置离线数据", font=(F_UI, FS(9), "bold"),
+          bg=CARD, fg=TXT).place(x=sp(12), y=sp(6))
+    Label(info, text=OFFLINE_NOTE, font=(F_UI, FS(8)), bg=CARD, fg=SUB,
+          justify="left", anchor="w", wraplength=sp(560)
+          ).place(x=sp(12), y=sp(26), width=sp(560), height=sp(18))
+    base_lbl = Label(info, text=offline_baseline_note(), font=(F_UI, FS(8)),
+                     bg=CARD, fg=SUCCESS, justify="left", anchor="w",
+                     wraplength=sp(560))
+    base_lbl.place(x=sp(12), y=sp(46), width=sp(560), height=sp(32))
+
+    st_var = StringVar(value="更新结果写入程序目录下的临时数据目录，退出程序时自动清理，不改动程序本体。")
+    st = Label(win, textvariable=st_var, font=(F_UI, FS(8)), bg=BG, fg=SUB,
+               justify="left", anchor="w", wraplength=sp(586))
+    st.place(x=sp(18), y=sp(308), width=sp(586), height=sp(40))
+
+    upd_btn = flat_btn(win, "立即更新", None, 16, 356, 118, 34)
+    flat_btn(win, "打开数据目录",
+             lambda: os.startfile(user_data_dir()) if os.path.isdir(user_data_dir()) else None,
+             142, 356, 126, 34, bg=HDR_BTN, hover=HDR_BTN_H)
+    flat_btn(win, "关 闭", win.destroy, 500, 356, 96, 34, bg="#8A9AAB", hover="#768697")
+
+    def do_update_click():
+        try:
+            upd_btn.unbind("<Button-1>")
+            upd_btn.configure(bg="#B9C6D6")
+        except Exception:
+            pass
+        st.configure(fg=PRIMARY)
+        st_var.set("正在连接数据源，请稍候…")
+
+        def notify(msg):
+            def apply_msg():
+                st_var.set(msg)
+            try:
+                win.after(0, apply_msg)
+            except Exception:
+                pass
+
+        def worker():
+            try:
+                done, failed = do_update(notify)
+            except Exception as e:
+                done, failed = [], ["更新异常：%s" % e]
+
+            def finish():
+                if done:
+                    try:
+                        apply_data_reload()
+                    except Exception:
+                        pass
+                    rebuild_rows()
+                    try:
+                        base_lbl.configure(text=offline_baseline_note(),
+                                           fg=("#B9770E" if "存在差异" in offline_baseline_note()
+                                               else SUCCESS))
+                    except Exception:
+                        pass
+                parts = []
+                if done:
+                    parts.append("已更新：" + "、".join(done))
+                if failed:
+                    parts.append("失败：" + "；".join(failed))
+                st_var.set("  ".join(parts) if parts else "没有可更新的数据")
+                st.configure(fg=(DANGER if failed else SUCCESS))
+                try:
+                    upd_btn.configure(bg=PRIMARY)
+                    upd_btn.bind("<Button-1>", lambda e: do_update_click())
+                except Exception:
+                    pass
+
+            try:
+                win.after(0, finish)
+            except Exception:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    upd_btn.bind("<Button-1>", lambda e: do_update_click())
+    return win
+
+
+def apply_data_reload():
+    """数据更新完成后刷新内存数据与全部下拉候选"""
+    try:
+        reload_regions()
+        reload_banks()
+        reload_phone()
+    except Exception:
+        return
+    prov_values = [RANDOM_TEXT] + [name for _, name, _ in PROVINCES]
+    prov_box["values"] = prov_values
+    bprov_box["values"] = prov_values
+    phone_prov_box["values"] = [RANDOM_TEXT] + list(PHONE_DATA.keys())
+    bank_var.set(RANDOM_TEXT)
+    bank_hint_var.set(BANK_HINT_DEFAULT)
+    bank_hint.configure(fg=SUB)
+    prov_var.set(RANDOM_TEXT)
+    on_prov_change()
+    bprov_var.set(RANDOM_TEXT)
+    on_bprov_change()
+    phone_prov_var.set(RANDOM_TEXT)
+    on_phone_prov_change()
+    refresh_area()
+
+
+# ---------------- 关于窗口 ----------------
+def about_text():
+    """关于窗口正文：记录数与内置版本日期按当前内置数据动态生成"""
+    prov_n = len(PROVINCES)
+    city_n = sum(len(cs) for _c, _n, cs in PROVINCES)
+    dist_n = len(ALL_DISTRICT_CODES)
+    bank_n, bin_n, seg_n = len(BANKS), bins_total_all(), seg_total_all()
+    bd, pd = bundled_date("banks.json"), bundled_date("phonearea.json")
+    return f"""证件号生成器 V2.8
+
+【用途】
+生成统一社会信用代码、营业执照注册号、组织机构代码、居民身份证号、手机号、
+银行卡号这六类“格式合法”的随机号码，用于软件测试、系统联调、数据脱敏演示。
+所有号码均为随机虚构，不代表任何真实主体或真实账户。
+
+【内置离线数据】
+三类数据（行政区划 / 银行卡 BIN / 手机号段）随程序内置，断网可用；联网更新为
+可选增强，不联网也能生成全部六类号码。本版内置基线：
+   · 行政区划：民政部官网（官方），{prov_n} 省 / {city_n} 市 / {dist_n} 个区县，
+     内置版本 {DISTRICT_VERSION}；
+   · 银行卡 BIN：第三方（非官方），{bank_n} 家银行 / {bin_n} 个 BIN，内置版本 {bd}；
+   · 手机号段：第三方（非官方），{seg_n} 个号段，内置版本 {pd}。
+内置数据与本机联网更新后的版本已比对一致（省市区三级结构、银行 BIN、号段逐项相
+同），无需联网更新即可完整使用；未联网的电脑可把程序连同三份内置数据一起拷走
+直接运行。
+
+【V2.8 更新】
+1. 界面按系统 DPI 缩放（100% / 125% / 150% / 200%），修复标题栏副标题、卡片
+   标题、各类标签、下拉框与按钮的遮挡、截断与溢出；
+2. 银行卡“银行”字段改为可手输的模糊搜索：支持中文名、银行代码（如 ICBC）、
+   拼音首字母（如 gsyh）实时过滤，保留“随机”项；无匹配时按“随机 / 不限”
+   处理，并在卡片内给出可见提示；
+3. 运行时数据目录改为程序所在目录的 temp 子目录，正常退出时自动删除整个
+   temp；异常退出的残留由下次启动清理；程序目录不可写时退化到系统用户临时
+   目录下的 ZhengJianHaoGenerator；
+4. 行政区划数据改由国家民政部官网下载解析（官方来源）；手机号段与银行卡
+   BIN 保留第三方开源库，界面与更新结果均标注“非官方来源”，并显示各数据源
+   名称与更新时间；
+5. 数据窗口与关于窗口新增“内置离线数据”展示：数据类别、来源性质、记录数、
+   内置版本日期，并标注“随程序内置，断网可用；联网更新为可选增强”；
+6. 版本号、界面文案与本说明同步更新为 V2.8，合规声明完整保留。
+
+【数据来源】
+一、行政区划（官方来源）
+   中华人民共和国民政部官网
+   https://www.mca.gov.cn/mzsj/xzqh/2023/202301xzqh.html
+   页面为两列表格（6 位区划代码 + 单位名称），程序按码长 2 / 4 / 6 构建
+   省 - 市 - 县三级结构，仅保留可作为身份证地址码的合法 6 位区县码；
+   东莞、中山等不设区的地级市沿用“市本级”规则。
+
+二、银行卡 BIN（第三方，非官方来源）
+   GitHub 开源库 conf2t/bcbc
+
+三、手机号段（第三方，非官方来源）
+   GitHub 开源库 ALI1416/phone2region
+
+【使用说明】
+1. 三类数据已随程序内置，离线即可用；顶部“数据更新”是可选的联网增强，用于
+   刷新数据新鲜度，更新结果显示各类数据的来源性质、来源名称与版本日期；更新
+   结果写入运行时临时目录，下载完成后立即生效，退出程序自动清理；
+2. 银行卡“银行”框可直接输入：输入即过滤候选，回车选中首个匹配项，点击下拉
+   箭头或候选行也可选择；“随机”表示不限银行；
+3. 出生日期支持直接输入 19900101、1990-1-1、1990年1月1日等整串格式，留空
+   则随机；只填年份时按该年 1 月 1 日处理；
+4. 地区下拉支持省 / 市 / 区三级联动，选到区县时地址码精确到 6 位。
+
+【合规声明】
+本程序仅用于合法的软件测试、系统联调与教学演示。严禁将生成结果用于伪造证件、
+冒用他人身份、绕过实名认证、注册虚假账号、骗取补贴或任何其他违法用途。生成
+号码与任何真实个人、企业、账户无关，由此产生的一切法律责任由使用者自行承担。
+如用于对外发布的测试数据，请自行替换或标注为“虚构数据”。
+
+【版本历史】
+V1.0.0  原作者版本：统一社会信用代码 / 组织机构代码
+V2.0    新增营业执照注册号，支持地区选择
+V2.3    界面重排，统一配色与卡片式布局
+V2.4    新增居民身份证号码（GB 11643-1999）
+V2.5    出生日期支持手输与日历选择，地区码按真实行政区划联动
+V2.6    新增数据联网更新（行政区划 / 银行 / 手机号段）
+V2.7    新增手机号码与银行卡号生成
+V2.8    高 DPI 界面自适应；银行字段模糊搜索；运行时临时数据目录；行政区划
+        改由国家民政部官网下载解析，第三方数据明确标注非官方来源；内置离线
+        数据可见化（记录数 / 内置版本日期 / 断网可用说明）
+"""
+
+
+def about1():
+    """关于 / 使用说明窗口"""
+    win = Toplevel(window)
+    win.title("关于 / 使用说明")
+    win.configure(bg=BG)
+    win.resizable(False, False)
+    win.transient(window)
+    apply_icon(win)
+    W = sp(640)
+
+    Label(win, text="关于 / 使用说明", font=(F_UI, FS(12), "bold"),
+          bg=BG, fg=TXT).place(x=sp(16), y=sp(12))
+
+    holder = Frame(win, bg=CARD, highlightbackground=CARD_BD, highlightthickness=1)
+    box = Text(holder, font=(F_UI, FS(9)), bg=CARD, fg=TXT, bd=0,
+               highlightthickness=0, wrap="word", padx=sp(12), pady=sp(8))
+    bar = ttk.Scrollbar(holder, orient="vertical", command=box.yview)
+    box.configure(yscrollcommand=bar.set)
+    box.insert("1.0", about_text())
+    box.configure(state="disabled")
+    bar.pack(side="right", fill="y")
+    box.pack(side="left", fill="both", expand=True)
+    holder.place(x=sp(16), y=sp(44), width=W - sp(32), height=sp(430))
+
+    H = sp(44) + sp(430) + sp(56)
+    win.geometry("%dx%d+%d+%d" % (W, H,
+                                  window.winfo_rootx() + sp(24),
+                                  window.winfo_rooty() + sp(40)))
+    flat_btn(win, "关 闭", win.destroy, 16, 44 + 430 + 12, 96, 32)
+
+
+# ---------------- 标题栏按钮 ----------------
+flat_btn(hdr, "数据更新", data_manager, 344, 16, 78, 28,
+         bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
+flat_btn(hdr, "关 于", about1, 428, 16, 56, 28,
+         bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
+flat_btn(hdr, "重 置", reset_all, 490, 16, 56, 28,
+         bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
+
+# 下拉联动事件
+prov_box.bind("<<ComboboxSelected>>", on_prov_change)
+city_box.bind("<<ComboboxSelected>>", on_city_change)
+dist_box.bind("<<ComboboxSelected>>", on_dist_change)
+bprov_box.bind("<<ComboboxSelected>>", on_bprov_change)
+bcity_box.bind("<<ComboboxSelected>>", on_bcity_change)
+phone_prov_box.bind("<<ComboboxSelected>>", on_phone_prov_change)
+phone_city_box.bind("<<ComboboxSelected>>", on_phone_city_change)
+
+# 出生日期：失焦与回车时统一规范化
+for _wb in (year_box, month_box, day_box):
+    _wb.bind("<FocusOut>", lambda e: (commit_year(), commit_month(), commit_day()))
+    _wb.bind("<Return>", lambda e: (commit_year(), commit_month(), commit_day()))
+# 下拉选值后立即刷新「日」的可选范围（年 / 月决定当月天数）
+year_box.bind("<<ComboboxSelected>>", on_date_change)
+month_box.bind("<<ComboboxSelected>>", on_date_change)
+
+# ---------------- 底部合规声明（滚动） ----------------
+TIP_TEXT = ("【声明】本工具生成的证件号、手机号、银行卡号均为随机虚构，仅供软件测试与系统联调使用；"
+            "严禁用于伪造证件、冒用他人身份、绕过实名认证、骗取账号等任何非法用途，"
+            "由此产生的一切法律责任由使用者自行承担。行政区划数据来自国家民政部官网（官方来源），"
+            "手机号段与银行卡 BIN 为第三方开源数据（非官方来源），仅供参考。")
+
+Frame(window, bg=CARD_BD).place(x=sp(16), y=sp(686), width=sp(528), height=1)
+tip_canvas = Canvas(window, bg=BG, highlightthickness=0, bd=0)
+tip_canvas.place(x=0, y=sp(690), width=WW, height=sp(26))
+tip_item = tip_canvas.create_text(WW, sp(13), text=TIP_TEXT, anchor="w",
+                                  font=(F_UI, FS(8)), fill=SUB)
 tip_paused = [False]
+
+
+def tip_scroll():
+    if not tip_paused[0]:
+        try:
+            tip_canvas.move(tip_item, -1, 0)
+            bbox = tip_canvas.bbox(tip_item)
+            if bbox and bbox[2] < 0:
+                tip_canvas.coords(tip_item, WW, sp(13))
+        except Exception:
+            pass
+    window.after(30, tip_scroll)
+
+
 tip_canvas.bind("<Enter>", lambda e: tip_paused.__setitem__(0, True))
 tip_canvas.bind("<Leave>", lambda e: tip_paused.__setitem__(0, False))
-def tip_scroll():
-    try:
-        if not tip_paused[0]:
-            tip_canvas.move(tip_item, -1, 0)
-            box = tip_canvas.bbox(tip_item)
-            if box and box[2] < 0:
-                tip_canvas.coords(tip_item, WW + 20, 13)
-        window.after(30, tip_scroll)
-    except TclError:
-        pass
 
-
-tip_scroll()
+# 退出时清理运行时临时目录（正常退出路径）
+window.protocol("WM_DELETE_WINDOW", lambda: (cleanup_runtime_dir(), window.destroy()))
 
 refresh_area()
+on_prov_change()
+on_bprov_change()
+on_phone_prov_change()
+tip_scroll()
 window.mainloop()
