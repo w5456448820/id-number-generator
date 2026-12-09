@@ -181,10 +181,12 @@ DANGER    = "#C0392B"
 SUCCESS   = "#1F7A4D"
 LINK      = "#1A5FB4"    # 链接文字（下划线 + 手型光标）
 LINK_H    = "#0B4A94"    # 链接悬停色
+LINK_TOP  = "#DCEAFF"    # 顶部链接（蓝底浅色，保证对比度）
+LINK_TOP_H = "#FFFFFF"   # 顶部链接悬停色
 
 
 # ---- 1.11 界面文案与项目仓库地址 ----
-# 项目仓库地址：主界面底部与关于窗口展示，点击调用系统默认浏览器打开
+# 项目仓库地址：主界面顶部 / 底部（均水平居中）与关于窗口展示，点击调用系统默认浏览器打开
 REPO_URL = "https://github.com/w5456448820/id-number-generator"
 
 
@@ -1204,8 +1206,8 @@ except Exception:
     _scr_w, _scr_h = 1920, 1080
 
 # S：最终布局缩放系数。按系统 DPI 放大；屏幕高度不足时按高度收缩，
-# 保证 560x744 的基准窗口在 1366x768 加 150% 等组合下也能完整显示。
-S = min(DPI_SCALE, max(0.80, (_scr_h - 96) / 744.0))
+# 保证 560x772 的基准窗口（含顶部仓库链接行）在 1366x768 加 150% 等组合下也能完整显示。
+S = min(DPI_SCALE, max(0.80, (_scr_h - 96) / 772.0))
 S = max(0.80, S)
 
 
@@ -1219,7 +1221,7 @@ def FS(size):
     return -max(7, int(round(size * S * 96.0 / 72.0)))
 
 
-WW, WH = sp(560), sp(744)
+WW, WH = sp(560), sp(772)
 window.title("证件号生成器 V2.8")
 window.geometry("%dx%d+%d+%d" % (WW, WH,
                                  max(0, (_scr_w - WW) // 2),
@@ -2335,7 +2337,7 @@ def about_text():
 5. 数据窗口与关于窗口新增“内置离线数据”展示：数据类别、来源性质、记录数、
    内置版本日期，并标注“随程序内置，断网可用；联网更新为可选增强”；
 6. 版本号、界面文案与本说明同步更新为 V2.8，合规声明完整保留；
-7. 主界面底部与关于窗口新增“项目仓库”链接（下划线 + 手型光标），点击调用
+7. 主界面顶部与底部（均水平居中）及关于窗口新增“项目仓库”链接（下划线 + 手型光标），点击调用
    系统默认浏览器打开 {REPO_URL} 。
 
 【项目仓库】
@@ -2433,7 +2435,7 @@ def about1():
 
 # ---- 9.1 顶部标题栏 ----
 hdr = Frame(window, bg=PRIMARY)
-hdr.place(x=0, y=0, width=WW, height=sp(62))
+hdr.place(x=0, y=0, width=WW, height=sp(88))
 Label(hdr, text="证件号生成器", font=(F_UI, FS(15), "bold"),
       bg=PRIMARY, fg="#FFFFFF").place(x=sp(20), y=sp(3))
 Label(hdr, text="V2.8", font=(F_UI, FS(9), "bold"),
@@ -2441,9 +2443,19 @@ Label(hdr, text="V2.8", font=(F_UI, FS(9), "bold"),
 Label(hdr, text="信用代码 · 营业执照 · 身份证 · 手机号 · 银行卡",
       font=(F_UI, FS(8)), bg=PRIMARY, fg="#C9DDF7").place(x=sp(22), y=sp(40))
 
+# 顶部项目仓库链接：与底部同款（完整地址 + 下划线 + 手型光标），水平居中于标题栏，
+# 独立占据副标题下方一行，不与标题 / 版本 / 副标题 / 右上按钮重叠
+repo_top_lbl = Label(hdr, text="项目仓库：" + REPO_URL,
+                     font=(F_UI, FS(8), "underline"), bg=PRIMARY, fg=LINK_TOP,
+                     bd=0, cursor="hand2", anchor="center")
+repo_top_lbl.place(relx=0.5, y=sp(64), anchor="n")
+repo_top_lbl.bind("<Button-1>", open_repo)
+repo_top_lbl.bind("<Enter>", lambda e: repo_top_lbl.configure(fg=LINK_TOP_H))
+repo_top_lbl.bind("<Leave>", lambda e: repo_top_lbl.configure(fg=LINK_TOP))
+
 
 # ---- 9.2 企业类号码卡片（地区 + 三类号码） ----
-cardBiz = make_card(66, 200)
+cardBiz = make_card(92, 200)
 card_title(cardBiz, "企业类号码", "三类号码共用下方地区")
 
 hyphen_var = BooleanVar(value=True)
@@ -2499,7 +2511,7 @@ EditText1 = out_box(cardBiz, 112, 160, 276, 32)
 
 
 # ---- 9.3 身份证号码卡片（地区 + 出生日期 + 性别） ----
-card3 = make_card(274, 172)
+card3 = make_card(300, 172)
 card_title(card3, "身份证号码", "18 位 · GB 11643-1999，含校验位")
 EditText2 = out_box(card3, 14, 32, 392, 32)
 
@@ -2549,7 +2561,7 @@ id_hint.place(x=sp(16), y=sp(150))
 
 
 # ---- 9.4 手机号码卡片 ----
-cardPhone = make_card(454, 98)
+cardPhone = make_card(480, 98)
 card_title(cardPhone, "手机号码", "11 位 · 归属地随地区 / 运营商")
 Label(cardPhone, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(16), y=sp(37))
 phone_prov_var = StringVar(value=RANDOM_TEXT)
@@ -2567,7 +2579,7 @@ EditText4 = out_box(cardPhone, 14, 64, 404, 30)
 
 
 # ---- 9.5 银行卡号卡片 ----
-cardBank = make_card(560, 120)
+cardBank = make_card(586, 120)
 card_title(cardBank, "银行卡号", "BIN 前缀 + Luhn 校验，随机虚构")
 Label(cardBank, text="银行", font=(F_UI, FS(9)), bg=CARD, fg=TXT).place(x=sp(16), y=sp(37))
 bank_var = StringVar(value=RANDOM_TEXT)
@@ -2624,9 +2636,9 @@ month_box.bind("<<ComboboxSelected>>", on_date_change)
 
 
 # ---- 9.10 底部合规声明滚动区 ----
-Frame(window, bg=CARD_BD).place(x=sp(16), y=sp(686), width=sp(528), height=1)
+Frame(window, bg=CARD_BD).place(x=sp(16), y=sp(712), width=sp(528), height=1)
 tip_canvas = Canvas(window, bg=BG, highlightthickness=0, bd=0)
-tip_canvas.place(x=0, y=sp(690), width=WW, height=sp(26))
+tip_canvas.place(x=0, y=sp(716), width=WW, height=sp(26))
 tip_item = tip_canvas.create_text(WW, sp(13), text=TIP_TEXT, anchor="w",
                                   font=(F_UI, FS(8)), fill=SUB)
 tip_paused = [False]
@@ -2639,8 +2651,8 @@ tip_canvas.bind("<Leave>", lambda e: tip_paused.__setitem__(0, False))
 # ---- 9.11 底部项目仓库链接 ----
 repo_lbl = Label(window, text="项目仓库：" + REPO_URL,
                  font=(F_UI, FS(8), "underline"), bg=BG, fg=LINK,
-                 anchor="w", bd=0, cursor="hand2")
-repo_lbl.place(x=sp(16), y=sp(718))
+                 anchor="center", bd=0, cursor="hand2")
+repo_lbl.place(relx=0.5, y=sp(744), anchor="n")
 repo_lbl.bind("<Button-1>", open_repo)
 repo_lbl.bind("<Enter>", lambda e: repo_lbl.configure(fg=LINK_H))
 repo_lbl.bind("<Leave>", lambda e: repo_lbl.configure(fg=LINK))
