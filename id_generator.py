@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-证件号生成器 V2.9.1（ZhengJianHaoGenerator）
+证件号生成器 V2.9.3（ZhengJianHaoGenerator）
 基于原作者 V1.0.0 扩展的单文件 Tkinter 桌面工具，可离线生成六类随机虚构号码：
 统一社会信用代码、营业执照注册号、组织机构代码、居民身份证号码、手机号码、银行卡号。
 
@@ -21,7 +21,11 @@ V2.5 企业类号码独立地区；V2.6 三类企业号码合并为同一区域�
 银行卡号与联网数据更新；V2.8 全界面 DPI 自适应、银行模糊搜索、离线数据内置、
 运行时目录改为程序目录 temp（正常退出自动清理）；V2.9 顶部蓝框高度收紧、窗口
 高度同步缩减 16px、底部合规声明滚动文字改为红色；V2.9.1 身份证卡片改为「地区 /
-出生日期 / 性别」三行，三行标签首尾分散对齐、三列输入框边缘逐列对齐。
+出生日期 / 性别」三行，三行标签首尾分散对齐、三列输入框边缘逐列对齐；V2.9.2 该
+对齐方式推广到全部卡片——企业类号码三个长字段名与各地区行、手机号码、银行卡号
+标签首尾分散对齐，地区行控件列与身份证卡逐列对齐；V2.9.3 手机号卡（运营商独立成行）
+与银行卡卡（行名 / 卡类型 / 卡号各占一行）改为「输入在上、输出在下」，银行卡「行名」
+改为与「卡类型」同款下拉框（仅用于测试，禁止伪造证件）。
 
 【用途声明】本程序生成的号码均为随机虚构，仅供软件开发测试、系统联调、
 数据脱敏演示等合法场景使用。严禁用于伪造证件、冒用他人身份、绕过实名认证
@@ -194,7 +198,7 @@ REPO_URL = "https://github.com/w5456448820/id-number-generator"
 
 RANDOM_TEXT = "随机"
 
-BANK_HINT_DEFAULT = "可输中文 / 代码 / 拼音首字母，「随机」为不限"
+BANK_HINT_DEFAULT = "下拉选择银行，「随机」为不限"
 
 ID_HINT_DEFAULT = "年 / 月 / 日可手输，留空随机"
 
@@ -841,7 +845,7 @@ def _http_get(url, timeout=180):
     req = urllib.request.Request(url, headers={
         "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                        "AppleWebKit/537.36 (KHTML, like Gecko) "
-                       "ZhengJianHaoGenerator/2.9.1"),
+                       "ZhengJianHaoGenerator/2.9.3"),
         "Accept": "*/*",
         "Accept-Language": "zh-CN,zh;q=0.9",
     })
@@ -1208,9 +1212,9 @@ except Exception:
     _scr_w, _scr_h = 1920, 1080
 
 # S：最终布局缩放系数。按系统 DPI 放大；屏幕高度不足时按高度收缩，
-# 保证 560x786 的基准窗口（卡片区 + 底部仓库链接行 + 合规声明滚动区）在
+# 保证 560x896 的基准窗口（卡片区 + 底部仓库链接行 + 合规声明滚动区）在
 # 1366x768 加 150% 等组合下也能完整显示。
-S = min(DPI_SCALE, max(0.80, (_scr_h - 96) / 786.0))
+S = min(DPI_SCALE, max(0.80, (_scr_h - 96) / 896.0))
 S = max(0.80, S)
 
 
@@ -1224,8 +1228,8 @@ def FS(size):
     return -max(7, int(round(size * S * 96.0 / 72.0)))
 
 
-WW, WH = sp(560), sp(786)
-window.title("证件号生成器 V2.9.1")
+WW, WH = sp(560), sp(896)
+window.title("证件号生成器 V2.9.3")
 window.geometry("%dx%d+%d+%d" % (WW, WH,
                                  max(0, (_scr_w - WW) // 2),
                                  max(0, (_scr_h - WH) // 3)))
@@ -2329,7 +2333,7 @@ def about_text():
     dist_n = len(ALL_DISTRICT_CODES)
     bank_n, bin_n, seg_n = len(BANKS), bins_total_all(), seg_total_all()
     bd, pd = bundled_date("banks.json"), bundled_date("phonearea.json")
-    return f"""证件号生成器 V2.9.1
+    return f"""证件号生成器 V2.9.3
 
 【用途】
 生成统一社会信用代码、营业执照注册号、组织机构代码、居民身份证号、手机号、
@@ -2346,6 +2350,32 @@ def about_text():
 内置数据与本机联网更新后的版本已比对一致（省市区三级结构、银行 BIN、号段逐项相
 同），无需联网更新即可完整使用；未联网的电脑可把程序连同三份内置数据一起拷走
 直接运行。
+
+【V2.9.3 更新】
+1. 版本号同步为 2.9.3，界面标题、标题栏、关于窗口与本说明一并更新；本版合并
+   V2.9.2 的全部改动；
+2. 手机号卡改为「输入在上、输出在下」：省 / 市 一行，运营商独立一行，手机号码
+   输出框在下，与生成按钮同高对齐；
+3. 银行卡卡改为「输入在上、输出在下」：行名、卡类型、银行卡号各占一行，行名与
+   卡类型输入框统一左缘 sp(80)、右缘 sp(324)，左右边缘逐像素对齐；
+4. 银行卡「行名」由自定义模糊搜索控件改为与「卡类型」同款下拉框（同一 make_combo、
+   同一高度 sp(28)、同一左右边界），候选为「随机」+ 全部银行名，选中后自动刷新
+   匹配提示，两者边框风格与下拉箭头完全一致；
+5. 手机号卡与银行卡卡增高，卡片区底边 sp(732) → sp(842)，窗口总高 786 → 896，
+   底部项目仓库链接、分隔线与合规声明滚动区同步下移且互不重叠。
+
+【V2.9.2 更新】
+1. 版本号同步为 2.9.2，界面标题、标题栏、关于窗口与本说明一并更新；
+2. 「首尾分散对齐」推广到全部卡片字段名：企业类号码的「统一社会信用代码 / 营业执照
+   注册号 / 组织机构代码」共用标签有效宽度 sp(88)（首字左缘 sp(16)、末字右缘
+   sp(104)），「手机号码」「银行卡号」与身份证卡四个字段共用 sp(52)（右缘 sp(68)），
+   字符间距按字数自动均分；
+3. 企业类号码的「地区」行与身份证卡地区行改为同一列网格：控件列左缘 sp(80) /
+   sp(216) / sp(356)、列宽统一 sp(108)，省 / 市 / 区 单位字紧跟各自输入框右侧；
+4. 手机号卡「省 / 市 / 运营商」行同步到该列网格（运营商框右缘 sp(456)、单位字右缘
+   sp(493) 收在卡片内边之内），"运营商"三字不再挤压下拉框；
+5. 六张卡片的字段名标签列、输入框列（左缘 sp(116)、右缘 sp(388)）、生成按钮列
+   （sp(398)、120×32）在全部卡片间保持一致，跨卡片横向对齐。
 
 【V2.9.1 更新】
 1. 版本号改为三段式（2.9.1），界面标题、标题栏、关于窗口与本说明同步更新；
@@ -2437,6 +2467,14 @@ V2.9.1  版本号改三段式 2.9.1；身份证卡片改为「地区 / 出生日
         独立成行；四个字段标签首尾分散对齐（有效宽 sp(52)，字符间距自动均分）；
         三行控件统一三列网格（左缘 sp(80) / sp(216) / sp(356)，列宽 sp(108)），
         首列左缘与末列右缘逐行对齐；身份证卡片 172 → 212，窗口 746 → 786
+V2.9.2  分散对齐推广到全部卡片：企业类号码三个字段名有效宽 sp(88)、右缘 sp(104)；
+        「手机号码」「银行卡号」有效宽 sp(52)、右缘 sp(68)；企业卡与手机号卡的地区行
+        改用与身份证卡同一三列网格（sp(80) / sp(216) / sp(356)，列宽 sp(108)），
+        六卡字段名标签列、输入框列（116 / 388）、按钮列（398）横向一致
+V2.9.3  手机号卡与银行卡卡改「输入在上、输出在下」：运营商独立成行、行名 / 卡类型 /
+        卡号各占一行；银行卡「行名」改为与「卡类型」同款下拉框（随机 + 全部银行名，
+        选中后刷新匹配提示），两者左右边缘与高度逐像素对齐；卡片区底边 732 → 842，
+        窗口 786 → 896
 """
 
 
@@ -2492,7 +2530,7 @@ hdr = Frame(window, bg=PRIMARY)
 hdr.place(x=0, y=0, width=WW, height=sp(80))
 Label(hdr, text="证件号生成器", font=(F_UI, FS(15), "bold"),
       bg=PRIMARY, fg="#FFFFFF").place(x=sp(20), y=sp(12))
-Label(hdr, text="V2.9.1", font=(F_UI, FS(9), "bold"),
+Label(hdr, text="V2.9.3", font=(F_UI, FS(9), "bold"),
       bg=PRIMARY, fg="#9FC3F0").place(x=sp(150), y=sp(25))
 Label(hdr, text="信用代码 · 营业执照 · 身份证 · 手机号 · 银行卡",
       font=(F_UI, FS(8)), bg=PRIMARY, fg="#C9DDF7").place(x=sp(22), y=sp(49))
@@ -2529,40 +2567,41 @@ bprov_var = StringVar(value=RANDOM_TEXT)
 bcity_var = StringVar(value=RANDOM_TEXT)
 bdist_var = StringVar(value=RANDOM_TEXT)
 
-Label(cardBiz, text="地区", font=(F_UI, FS(9)), bg=CARD, fg=TXT).place(x=sp(16), y=sp(36))
+# V2.9.2：企业卡地区行与身份证卡地区行采用同一列网格——标签列 x=sp(16)、
+# 控件列 x=sp(80)/sp(216)/sp(356)、列宽统一 sp(108)，单位字紧跟各自框右侧
+spread_label(cardBiz, "地区", 16, 47, 52, size=9)
 bprov_box = make_combo(cardBiz, bprov_var,
-                       [RANDOM_TEXT] + [name for _, name, _ in PROVINCES], 50, 32, 124)
-Label(cardBiz, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(176), y=sp(37))
-bcity_box = make_combo(cardBiz, bcity_var, [RANDOM_TEXT], 194, 32, 116)
-Label(cardBiz, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(312), y=sp(37))
-bdist_box = make_combo(cardBiz, bdist_var, [RANDOM_TEXT], 330, 32, 124)
-Label(cardBiz, text="区", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(458), y=sp(37))
+                       [RANDOM_TEXT] + [name for _, name, _ in PROVINCES], 80, 32, 108)
+Label(cardBiz, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB
+      ).place(x=sp(192), y=sp(47), anchor="w")
+bcity_box = make_combo(cardBiz, bcity_var, [RANDOM_TEXT], 216, 32, 108)
+Label(cardBiz, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB
+      ).place(x=sp(328), y=sp(47), anchor="w")
+bdist_box = make_combo(cardBiz, bdist_var, [RANDOM_TEXT], 356, 32, 108)
+Label(cardBiz, text="区", font=(F_UI, FS(8)), bg=CARD, fg=SUB
+      ).place(x=sp(468), y=sp(47), anchor="w")
 
 Frame(cardBiz, bg=CARD_BD).place(x=sp(16), y=sp(70), width=sp(500), height=1)
 
-Label(cardBiz, text="统一社会信用代码", font=(F_UI, FS(8)), bg=CARD, fg=TXT
-      ).place(x=sp(16), y=sp(96), anchor="w")
+# 三个长字段名进标签列并「首尾分散对齐」：首字左缘 sp(16)、末字右缘 sp(104)，
+# 缺口均分到字间距；输入框列 / 按钮列沿用三列网格（左缘 sp(116)、右缘 sp(388)、按钮 sp(398)）
+spread_label(cardBiz, "统一社会信用代码", 16, 96, 88, size=8)
 EditText = out_box(cardBiz, 116, 80, 272, 32, right=388)
 
-Label(cardBiz, text="营业执照注册号", font=(F_UI, FS(8)), bg=CARD, fg=TXT
-      ).place(x=sp(16), y=sp(136), anchor="w")
+spread_label(cardBiz, "营业执照注册号", 16, 136, 88, size=8)
 EditText3 = out_box(cardBiz, 116, 120, 272, 32, right=388)
 
-Label(cardBiz, text="组织机构代码", font=(F_UI, FS(8)), bg=CARD, fg=TXT
-      ).place(x=sp(16), y=sp(176), anchor="w")
+spread_label(cardBiz, "组织机构代码", 16, 176, 88, size=8)
 EditText1 = out_box(cardBiz, 116, 160, 272, 32, right=388)
 
 
-# ---- 9.3 身份证号码卡片（地区 + 出生日期 + 性别） ----
+# ---- 9.3 身份证号码卡片（地区 + 出生日期 + 性别 → 号码输出） ----
 card3 = make_card(290, 212)
 # 卡片小标题只作分区标识，不占用三列网格；字段名统一进标签列
 card_title(card3, "身份证", "18 位 · GB 11643-1999，含校验位")
+# V2.9.2：本卡统一为「输入在上、输出在下」—— 地区 / 出生日期 / 性别三行输入在上，
+# 身份证号码结果行置于末行（y=sp(152)），与其余卡片保持同一字段顺序。
 # 三列网格：标签列 x=sp(16)、输入框列 x=sp(116) 右边缘 sp(388)、按钮列 x=sp(398) 宽 sp(120)
-spread_label(card3, "身份证号码", 16, 48, 52, size=8)
-EditText2 = out_box(card3, 116, 32, 272, 32, right=388)
-
-Frame(card3, bg=CARD_BD).place(x=sp(16), y=sp(72), width=sp(500), height=1)
-
 prov_var = StringVar(value=RANDOM_TEXT)
 city_var = StringVar(value=RANDOM_TEXT)
 dist_var = StringVar(value=RANDOM_TEXT)
@@ -2571,89 +2610,103 @@ dist_var = StringVar(value=RANDOM_TEXT)
 # 单位字（省 / 市 / 区、年 / 月 / 日）紧跟各自输入框右侧、末列单位字右缘收在 sp(482)。
 # 三行首列输入框左缘（sp(74)）、各列框坐标与末列输入框右缘（sp(458)）逐行对齐，
 # 形成「标签列 + 三列控件」的分散对齐版式；性别独立成行，输入框与首列严格同宽同坐标。
-spread_label(card3, "地区", 16, 98, 52, size=9)
+spread_label(card3, "地区", 16, 46, 52, size=9)
 prov_box = make_combo(card3, prov_var,
-                      [RANDOM_TEXT] + [name for _, name, _ in PROVINCES], 80, 84, 108)
+                      [RANDOM_TEXT] + [name for _, name, _ in PROVINCES], 80, 32, 108)
 Label(card3, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(192), y=sp(98), anchor="w")
-city_box = make_combo(card3, city_var, [RANDOM_TEXT], 216, 84, 108)
+      ).place(x=sp(192), y=sp(46), anchor="w")
+city_box = make_combo(card3, city_var, [RANDOM_TEXT], 216, 32, 108)
 Label(card3, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(328), y=sp(98), anchor="w")
-dist_box = make_combo(card3, dist_var, [RANDOM_TEXT], 356, 84, 108)
+      ).place(x=sp(328), y=sp(46), anchor="w")
+dist_box = make_combo(card3, dist_var, [RANDOM_TEXT], 356, 32, 108)
 Label(card3, text="区", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(468), y=sp(98), anchor="w")
+      ).place(x=sp(468), y=sp(46), anchor="w")
 
 # 出生日期行：标签与控件列完全沿用地区行的列坐标（74 / 210 / 350，宽 sp(108)），
 # 年 / 月 / 日 单位字与地区行的省 / 市 / 区 逐列对齐；三个框均保留手输与整串日期拆分能力
-spread_label(card3, "出生日期", 16, 134, 52, size=9)
+spread_label(card3, "出生日期", 16, 82, 52, size=9)
 year_var = StringVar(value=RANDOM_TEXT)
 month_var = StringVar(value=RANDOM_TEXT)
 day_var = StringVar(value=RANDOM_TEXT)
 year_box = make_combo(card3, year_var,
                       [RANDOM_TEXT] + [str(y) for y in range(YEAR_MAX, YEAR_MIN - 1, -1)],
-                      80, 120, 108, readonly=False)
+                      80, 68, 108, readonly=False)
 Label(card3, text="年", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(192), y=sp(134), anchor="w")
+      ).place(x=sp(192), y=sp(82), anchor="w")
 month_box = make_combo(card3, month_var,
                        [RANDOM_TEXT] + ["%02d" % m for m in range(1, 13)],
-                       216, 120, 108, readonly=False)
+                       216, 68, 108, readonly=False)
 Label(card3, text="月", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(328), y=sp(134), anchor="w")
+      ).place(x=sp(328), y=sp(82), anchor="w")
 day_box = make_combo(card3, day_var,
                      [RANDOM_TEXT] + ["%02d" % d for d in range(1, 32)],
-                     356, 120, 108, readonly=False)
+                     356, 68, 108, readonly=False)
 Label(card3, text="日", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(468), y=sp(134), anchor="w")
+      ).place(x=sp(468), y=sp(82), anchor="w")
 
-# 性别行：单独一行，标签进标签列、输入框占首列（x=sp(74)、宽 sp(108)），
+# 性别行：单独一行，标签进标签列、输入框占首列（x=sp(80)、宽 sp(108)），
 # 与地区 / 出生日期两行首列输入框左缘、右缘逐像素对齐
-spread_label(card3, "性别", 16, 170, 52, size=9)
+spread_label(card3, "性别", 16, 118, 52, size=9)
 sex_var = StringVar(value=RANDOM_TEXT)
-sex_box = make_combo(card3, sex_var, [RANDOM_TEXT, "男", "女"], 80, 156, 108)
+sex_box = make_combo(card3, sex_var, [RANDOM_TEXT, "男", "女"], 80, 104, 108)
+
+# 输出行置于末行：分隔线 → 字段名 → 结果框（右侧同一列挂「生 成」按钮）
+Frame(card3, bg=CARD_BD).place(x=sp(16), y=sp(140), width=sp(500), height=1)
+spread_label(card3, "身份证号码", 16, 168, 52, size=8)
+EditText2 = out_box(card3, 116, 152, 272, 32, right=388)
 
 id_hint_var = StringVar(value=ID_HINT_DEFAULT)
 id_hint = Label(card3, textvariable=id_hint_var, font=(F_UI, FS(7)), bg=CARD, fg=SUB)
-id_hint.place(x=sp(16), y=sp(196))
+id_hint.place(x=sp(16), y=sp(190))
 
 
 # ---- 9.4 手机号码卡片 ----
-cardPhone = make_card(508, 98)
+# V2.9.2：地区名与身份证卡同网格（标签列 sp(16)、三列控件 sp(80) / sp(216) / sp(356)），
+# 运营商独立成行；「地区 / 运营商 / 手机号码」字段名首尾分散对齐（有效宽 sp(52)，
+# 首字左缘 sp(16)、末字右缘 sp(68)，字符间距按字数自动均分）。
+cardPhone = make_card(508, 160)
 card_title(cardPhone, "手机号", "11 位 · 归属地随地区 / 运营商")
-Label(cardPhone, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(14), y=sp(37))
+spread_label(cardPhone, "地区", 16, 46, 52, size=9)
 phone_prov_var = StringVar(value=RANDOM_TEXT)
 phone_prov_box = make_combo(cardPhone, phone_prov_var,
-                            [RANDOM_TEXT] + list(PHONE_DATA.keys()), 32, 32, 124)
-Label(cardPhone, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(158), y=sp(37))
+                            [RANDOM_TEXT] + list(PHONE_DATA.keys()), 80, 32, 108)
+Label(cardPhone, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB
+      ).place(x=sp(192), y=sp(46), anchor="w")
 phone_city_var = StringVar(value=RANDOM_TEXT)
-phone_city_box = make_combo(cardPhone, phone_city_var, [RANDOM_TEXT], 176, 32, 116)
-Label(cardPhone, text="运营商", font=(F_UI, FS(8)),
-      bg=CARD, fg=SUB).place(x=sp(296), y=sp(37))
+phone_city_box = make_combo(cardPhone, phone_city_var, [RANDOM_TEXT], 216, 32, 108)
+Label(cardPhone, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB
+      ).place(x=sp(328), y=sp(46), anchor="w")
+# 运营商行：下拉框占首列（sp(80)、宽 sp(108)），与地区行首列同坐标
+spread_label(cardPhone, "运营商", 16, 82, 52, size=9)
 phone_isp_var = StringVar(value=RANDOM_TEXT)
 isp_box = make_combo(cardPhone, phone_isp_var,
-                     [RANDOM_TEXT] + PHONE_ISPS, 340, 32, 100)
-Label(cardPhone, text="手机号码", font=(F_UI, FS(8)), bg=CARD, fg=TXT
-      ).place(x=sp(16), y=sp(80), anchor="w")
-EditText4 = out_box(cardPhone, 116, 64, 272, 32, right=388)
+                     [RANDOM_TEXT] + PHONE_ISPS, 80, 68, 108)
+spread_label(cardPhone, "手机号码", 16, 118, 52, size=9)
+EditText4 = out_box(cardPhone, 116, 104, 272, 32, right=388)
 
 
 # ---- 9.5 银行卡号卡片 ----
-cardBank = make_card(612, 120)
+# V2.9.2：行名 / 卡类型 / 银行卡号 各占一行，字段名首尾分散对齐（有效宽 sp(52)）；
+# 行名框与卡类型框同起止（sp(80) ~ sp(324)、宽 sp(244)），两行输入框左右边缘逐像素对齐。
+cardBank = make_card(674, 168)
 card_title(cardBank, "银行卡", "BIN 前缀 + Luhn 校验，随机虚构")
-Label(cardBank, text="银行", font=(F_UI, FS(9)), bg=CARD, fg=TXT).place(x=sp(16), y=sp(37))
+spread_label(cardBank, "行名", 16, 46, 52, size=9)
 bank_var = StringVar(value=RANDOM_TEXT)
 bank_hint_var = StringVar(value=BANK_HINT_DEFAULT)
-bank_hint = Label(cardBank, textvariable=bank_hint_var, font=(F_UI, FS(7)),
-                  bg=CARD, fg=SUB, anchor="w", justify="left")
-bank_hint.place(x=sp(16), y=sp(96), width=sp(500))
-bank_search = BankSearch(cardBank, 48, 32, 200, 28, bank_var)
-Label(cardBank, text="卡类型", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(256), y=sp(37))
+# 行名与卡类型使用同一款下拉框（同 make_combo、同高 sp(28)、同起止 sp(80) ~ sp(324)），
+# 下拉候选为「随机」+ 全部银行名；选中后即时刷新下方匹配提示
+bank_box = make_combo(cardBank, bank_var, bank_names(), 80, 32, 244)
+bank_box.bind("<<ComboboxSelected>>", lambda e: bank_hint_update())
+spread_label(cardBank, "卡类型", 16, 82, 52, size=9)
 card_type_var = StringVar(value=RANDOM_TEXT)
 type_box = make_combo(cardBank, card_type_var,
                       [RANDOM_TEXT, "借记卡", "信用卡", "准贷记卡", "预付费卡"],
-                      298, 32, 92)
-Label(cardBank, text="银行卡号", font=(F_UI, FS(8)), bg=CARD, fg=TXT
-      ).place(x=sp(16), y=sp(80), anchor="w")
-EditText5 = out_box(cardBank, 116, 64, 272, 32, right=388)
+                      80, 68, 244)
+spread_label(cardBank, "银行卡号", 16, 118, 52, size=9)
+EditText5 = out_box(cardBank, 116, 104, 272, 32, right=388)
+bank_hint = Label(cardBank, textvariable=bank_hint_var, font=(F_UI, FS(7)),
+                  bg=CARD, fg=SUB, anchor="w", justify="left")
+bank_hint.place(x=sp(16), y=sp(144), width=sp(500))
 
 
 # ---- 9.6 各卡片生成按钮 ----
@@ -2662,9 +2715,9 @@ EditText5 = out_box(cardBank, 116, 64, 272, 32, right=388)
 flat_btn(cardBiz, "生 成", lambda: _gen(EditText, printtext1), 398, 80, 120, 32)
 flat_btn(cardBiz, "生 成", lambda: _gen(EditText3, printtext4), 398, 120, 120, 32)
 flat_btn(cardBiz, "生 成", lambda: _gen(EditText1, printtext2), 398, 160, 120, 32)
-flat_btn(card3, "生 成", lambda: _gen(EditText2, printtext3), 398, 32, 120, 32)
-flat_btn(cardPhone, "生 成", lambda: _gen(EditText4, printtext5), 398, 64, 120, 32)
-flat_btn(cardBank, "生 成", lambda: _gen(EditText5, printtext6), 398, 64, 120, 32)
+flat_btn(card3, "生 成", lambda: _gen(EditText2, printtext3), 398, 152, 120, 32)
+flat_btn(cardPhone, "生 成", lambda: _gen(EditText4, printtext5), 398, 104, 120, 32)
+flat_btn(cardBank, "生 成", lambda: _gen(EditText5, printtext6), 398, 104, 120, 32)
 
 
 # ---- 9.7 标题栏按钮 ----
@@ -2700,22 +2753,22 @@ month_box.bind("<<ComboboxSelected>>", on_date_change)
 
 
 # ---- 9.10 底部项目仓库链接（水平居中，位于合规声明滚动区上方） ----
-# 卡片区底边 sp(732) -> 链接 y=sp(734)（标签高约 sp(18)）-> 分隔线 sp(752)
-# -> 滚动区 y=sp(756) 高 sp(24)，窗口高按 sp(786) 收口，最紧凑且互不重叠。
+# 卡片区底边 sp(842) -> 链接 y=sp(844)（标签高约 sp(18)）-> 分隔线 sp(862)
+# -> 滚动区 y=sp(866) 高 sp(24)，窗口高按 sp(896) 收口，最紧凑且互不重叠。
 # 完整地址 + 下划线 + 手型光标，relx=0.5 + anchor="n" 保证窗口内水平居中。
 repo_lbl = Label(window, text="项目仓库：" + REPO_URL,
                  font=(F_UI, FS(8), "underline"), bg=BG, fg=LINK,
                  bd=0, cursor="hand2", anchor="n")
-repo_lbl.place(relx=0.5, y=sp(734), anchor="n")
+repo_lbl.place(relx=0.5, y=sp(844), anchor="n")
 repo_lbl.bind("<Button-1>", open_repo)
 repo_lbl.bind("<Enter>", lambda e: repo_lbl.configure(fg=LINK_H))
 repo_lbl.bind("<Leave>", lambda e: repo_lbl.configure(fg=LINK))
 
 
 # ---- 9.11 底部合规声明滚动区 ----
-Frame(window, bg=CARD_BD).place(x=sp(16), y=sp(752), width=sp(528), height=1)
+Frame(window, bg=CARD_BD).place(x=sp(16), y=sp(862), width=sp(528), height=1)
 tip_canvas = Canvas(window, bg=BG, highlightthickness=0, bd=0)
-tip_canvas.place(x=0, y=sp(756), width=WW, height=sp(24))
+tip_canvas.place(x=0, y=sp(866), width=WW, height=sp(24))
 # V2.9：滚动声明文字改为红色（DANGER #C0392B），滚动 / 省略号逻辑不变
 tip_item = tip_canvas.create_text(WW, sp(12), text=TIP_TEXT, anchor="w",
                                   font=(F_UI, FS(8)), fill=DANGER)
