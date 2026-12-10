@@ -2497,32 +2497,35 @@ bdist_var = StringVar(value=RANDOM_TEXT)
 Label(cardBiz, text="地区", font=(F_UI, FS(9)), bg=CARD, fg=TXT).place(x=sp(16), y=sp(36))
 bprov_box = make_combo(cardBiz, bprov_var,
                        [RANDOM_TEXT] + [name for _, name, _ in PROVINCES], 50, 32, 124)
-Label(cardBiz, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(178), y=sp(37))
+Label(cardBiz, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(176), y=sp(37))
 bcity_box = make_combo(cardBiz, bcity_var, [RANDOM_TEXT], 194, 32, 116)
-Label(cardBiz, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(314), y=sp(37))
+Label(cardBiz, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(312), y=sp(37))
 bdist_box = make_combo(cardBiz, bdist_var, [RANDOM_TEXT], 330, 32, 124)
 Label(cardBiz, text="区", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(458), y=sp(37))
 
 Frame(cardBiz, bg=CARD_BD).place(x=sp(16), y=sp(70), width=sp(500), height=1)
 
-Label(cardBiz, text="统一社会信用代码", font=(F_UI, FS(8)),
-      bg=CARD, fg=TXT).place(x=sp(16), y=sp(88))
-EditText = out_box(cardBiz, 112, 80, 276, 32, right=388)
+Label(cardBiz, text="统一社会信用代码", font=(F_UI, FS(8)), bg=CARD, fg=TXT
+      ).place(x=sp(16), y=sp(96), anchor="w")
+EditText = out_box(cardBiz, 116, 80, 272, 32, right=388)
 
-Label(cardBiz, text="营业执照注册号", font=(F_UI, FS(8)),
-      bg=CARD, fg=TXT).place(x=sp(16), y=sp(128))
-EditText3 = out_box(cardBiz, 112, 120, 276, 32, right=388)
+Label(cardBiz, text="营业执照注册号", font=(F_UI, FS(8)), bg=CARD, fg=TXT
+      ).place(x=sp(16), y=sp(136), anchor="w")
+EditText3 = out_box(cardBiz, 116, 120, 272, 32, right=388)
 
-Label(cardBiz, text="组织机构代码", font=(F_UI, FS(8)),
-      bg=CARD, fg=TXT).place(x=sp(16), y=sp(168))
-EditText1 = out_box(cardBiz, 112, 160, 276, 32, right=388)
+Label(cardBiz, text="组织机构代码", font=(F_UI, FS(8)), bg=CARD, fg=TXT
+      ).place(x=sp(16), y=sp(176), anchor="w")
+EditText1 = out_box(cardBiz, 116, 160, 272, 32, right=388)
 
 
 # ---- 9.3 身份证号码卡片（地区 + 出生日期 + 性别） ----
 card3 = make_card(290, 172)
-card_title(card3, "身份证号码", "18 位 · GB 11643-1999，含校验位")
-# 输出框统一右边缘 x=388（x14 + 宽 374），与「生 成」按钮左边缘 sp(398) 留 sp(10) 间距
-EditText2 = out_box(card3, 14, 32, 374, 32, right=388)
+# 卡片小标题只作分区标识，不占用三列网格；字段名统一进标签列
+card_title(card3, "身份证", "18 位 · GB 11643-1999，含校验位")
+# 三列网格：标签列 x=sp(16)、输入框列 x=sp(116) 右边缘 sp(388)、按钮列 x=sp(398) 宽 sp(120)
+Label(card3, text="身份证号码", font=(F_UI, FS(8)), bg=CARD, fg=TXT
+      ).place(x=sp(16), y=sp(48), anchor="w")
+EditText2 = out_box(card3, 116, 32, 272, 32, right=388)
 
 Frame(card3, bg=CARD_BD).place(x=sp(16), y=sp(72), width=sp(500), height=1)
 
@@ -2532,9 +2535,9 @@ dist_var = StringVar(value=RANDOM_TEXT)
 Label(card3, text="地区", font=(F_UI, FS(9)), bg=CARD, fg=TXT).place(x=sp(16), y=sp(88))
 prov_box = make_combo(card3, prov_var,
                       [RANDOM_TEXT] + [name for _, name, _ in PROVINCES], 50, 84, 124)
-Label(card3, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(178), y=sp(89))
+Label(card3, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(176), y=sp(89))
 city_box = make_combo(card3, city_var, [RANDOM_TEXT], 194, 84, 116)
-Label(card3, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(314), y=sp(89))
+Label(card3, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(312), y=sp(89))
 dist_box = make_combo(card3, dist_var, [RANDOM_TEXT], 330, 84, 124)
 Label(card3, text="区", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(458), y=sp(89))
 
@@ -2571,12 +2574,12 @@ id_hint.place(x=sp(16), y=sp(150))
 
 # ---- 9.4 手机号码卡片 ----
 cardPhone = make_card(468, 98)
-card_title(cardPhone, "手机号码", "11 位 · 归属地随地区 / 运营商")
-Label(cardPhone, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(16), y=sp(37))
+card_title(cardPhone, "手机号", "11 位 · 归属地随地区 / 运营商")
+Label(cardPhone, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(14), y=sp(37))
 phone_prov_var = StringVar(value=RANDOM_TEXT)
 phone_prov_box = make_combo(cardPhone, phone_prov_var,
                             [RANDOM_TEXT] + list(PHONE_DATA.keys()), 32, 32, 124)
-Label(cardPhone, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(160), y=sp(37))
+Label(cardPhone, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(158), y=sp(37))
 phone_city_var = StringVar(value=RANDOM_TEXT)
 phone_city_box = make_combo(cardPhone, phone_city_var, [RANDOM_TEXT], 176, 32, 116)
 Label(cardPhone, text="运营商", font=(F_UI, FS(8)),
@@ -2584,12 +2587,14 @@ Label(cardPhone, text="运营商", font=(F_UI, FS(8)),
 phone_isp_var = StringVar(value=RANDOM_TEXT)
 isp_box = make_combo(cardPhone, phone_isp_var,
                      [RANDOM_TEXT] + PHONE_ISPS, 340, 32, 100)
-EditText4 = out_box(cardPhone, 14, 64, 374, 32, right=388)
+Label(cardPhone, text="手机号码", font=(F_UI, FS(8)), bg=CARD, fg=TXT
+      ).place(x=sp(16), y=sp(80), anchor="w")
+EditText4 = out_box(cardPhone, 116, 64, 272, 32, right=388)
 
 
 # ---- 9.5 银行卡号卡片 ----
 cardBank = make_card(572, 120)
-card_title(cardBank, "银行卡号", "BIN 前缀 + Luhn 校验，随机虚构")
+card_title(cardBank, "银行卡", "BIN 前缀 + Luhn 校验，随机虚构")
 Label(cardBank, text="银行", font=(F_UI, FS(9)), bg=CARD, fg=TXT).place(x=sp(16), y=sp(37))
 bank_var = StringVar(value=RANDOM_TEXT)
 bank_hint_var = StringVar(value=BANK_HINT_DEFAULT)
@@ -2602,7 +2607,9 @@ card_type_var = StringVar(value=RANDOM_TEXT)
 type_box = make_combo(cardBank, card_type_var,
                       [RANDOM_TEXT, "借记卡", "信用卡", "准贷记卡", "预付费卡"],
                       298, 32, 92)
-EditText5 = out_box(cardBank, 14, 64, 374, 32, right=388)
+Label(cardBank, text="银行卡号", font=(F_UI, FS(8)), bg=CARD, fg=TXT
+      ).place(x=sp(16), y=sp(80), anchor="w")
+EditText5 = out_box(cardBank, 116, 64, 272, 32, right=388)
 
 
 # ---- 9.6 各卡片生成按钮 ----
