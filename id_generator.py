@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-证件号生成器 V2.9.4（ZhengJianHaoGenerator）
+证件号生成器 V2.9.5（ZhengJianHaoGenerator）
 基于原作者 V1.0.0 扩展的单文件 Tkinter 桌面工具，可离线生成六类随机虚构号码：
 统一社会信用代码、营业执照注册号、组织机构代码、居民身份证号码、手机号码、银行卡号。
 
@@ -26,6 +26,8 @@ V2.5 企业类号码独立地区；V2.6 三类企业号码合并为同一区域�
 标签首尾分散对齐，地区行控件列与身份证卡逐列对齐；V2.9.3 手机号卡（运营商独立成行）
 与银行卡卡（行名 / 卡类型 / 卡号各占一行）改为「输入在上、输出在下」，银行卡「行名」
 改为与「卡类型」同款下拉框；V2.9.4 支持手动拖动缩放窗口，全部控件按比例重排、
+字号同步缩放；V2.9.5 修复手动缩放无反应与底部被任务栏遮挡、修正字号单位混用导致
+文字发虚缩得过头的问题，最小客户区改为基准的 72%，
 字号随窗口缩放，标签分散对齐字距随字号重算（仅用于测试，禁止伪造证件）。
 
 【用途声明】本程序生成的号码均为随机虚构，仅供软件开发测试、系统联调、
@@ -846,7 +848,7 @@ def _http_get(url, timeout=180):
     req = urllib.request.Request(url, headers={
         "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                        "AppleWebKit/537.36 (KHTML, like Gecko) "
-                       "ZhengJianHaoGenerator/2.9.4"),
+                       "ZhengJianHaoGenerator/2.9.5"),
         "Accept": "*/*",
         "Accept-Language": "zh-CN,zh;q=0.9",
     })
@@ -1215,7 +1217,11 @@ except Exception:
 # S：最终布局缩放系数。按系统 DPI 放大；屏幕高度不足时按高度收缩，
 # 保证 560x896 的基准窗口（卡片区 + 底部仓库链接行 + 合规声明滚动区）在
 # 1366x768 加 150% 等组合下也能完整显示。
-S = min(DPI_SCALE, max(0.80, (_scr_h - 96) / 896.0))
+# V2.9.5：可用高度需同时扣掉任务栏与标题栏/边框，否则 200% 等高分屏下
+# 外框高度会超出工作区，窗口底部（仓库链接与合规声明）被任务栏压住。
+_FRAME_H = 100                                  # 标题栏 + 边框 + 上下留白预留（物理像素）
+_WORK_H = max(240, _scr_h - 96)                 # 屏幕可用工作区高度（扣任务栏）
+S = min(DPI_SCALE, max(0.80, (_WORK_H - _FRAME_H) / 896.0))
 S = max(0.80, S)
 
 
@@ -1230,10 +1236,12 @@ def FS(size):
 
 
 WW, WH = sp(560), sp(896)
-window.title("证件号生成器 V2.9.4")
-window.geometry("%dx%d+%d+%d" % (WW, WH,
-                                 max(0, (_scr_w - WW) // 2),
-                                 max(0, (_scr_h - WH) // 3)))
+# 初始落位：垂直方向不越出工作区底边（V2.9.5）
+_win_x = max(0, (_scr_w - WW) // 2)
+_win_y = max(0, (_WORK_H - WH) // 3)
+_win_y = min(_win_y, max(0, _WORK_H - WH - _FRAME_H))
+window.title("证件号生成器 V2.9.5")
+window.geometry("%dx%d+%d+%d" % (WW, WH, _win_x, _win_y))
 window.resizable(False, False)
 window.configure(bg=BG)
 
@@ -2347,7 +2355,7 @@ def about_text():
     dist_n = len(ALL_DISTRICT_CODES)
     bank_n, bin_n, seg_n = len(BANKS), bins_total_all(), seg_total_all()
     bd, pd = bundled_date("banks.json"), bundled_date("phonearea.json")
-    return f"""证件号生成器 V2.9.4
+    return f"""证件号生成器 V2.9.5
 
 【用途】
 生成统一社会信用代码、营业执照注册号、组织机构代码、居民身份证号、手机号、
@@ -2364,6 +2372,16 @@ def about_text():
 内置数据与本机联网更新后的版本已比对一致（省市区三级结构、银行 BIN、号段逐项相
 同），无需联网更新即可完整使用；未联网的电脑可把程序连同三份内置数据一起拷走
 直接运行。
+
+【V2.9.5 更新】
+1. 版本号同步为 2.9.5，界面标题、标题栏、关于窗口与本说明一并更新；
+2. 修复手动缩小窗口无反应：最小尺寸原先锁在已按 DPI 放大后的基准客户区上，现改
+   为基准客户区的 72%，可正常拖动边缘 / 角点缩小；
+3. 修复高分屏下界面底部看不到：初始窗口高度原先只扣了任务栏、未扣标题栏与边框，
+   200% 缩放下窗口底边会越出工作区被任务栏压住，现按工作区可用高度计算缩放系数
+   并按底边约束落位，底部项目仓库链接与合规声明始终完整可见；
+4. 修复缩小窗口后文字发虚、被裁切：字号缩放原先把磅值当成像素值，缩放后字号会远
+   小于应有大小，现保留字号单位语义等比缩放，并设下限 6 磅 / 9 像素。
 
 【V2.9.4 更新】
 1. 版本号同步为 2.9.4，界面标题、标题栏、关于窗口与本说明一并更新；
@@ -2501,6 +2519,9 @@ V2.9.3  手机号卡与银行卡卡改「输入在上、输出在下」：运营
         卡号各占一行；银行卡「行名」改为与「卡类型」同款下拉框（随机 + 全部银行名，
         选中后刷新匹配提示），两者左右边缘与高度逐像素对齐；卡片区底边 732 → 842，
         窗口 786 → 896
+V2.9.5  修复收缩：最小客户区由基准（DPI 放大后）改为基准 × 72%，可正常拖小；初始
+        高度按工作区可用高度扣标题栏 / 边框计算并按底边约束落位，高分屏底部不再被
+        任务栏压住；字号缩放保留磅值 / 像素单位语义，缩小后不再发虚或被裁切
 """
 
 
@@ -2556,7 +2577,7 @@ hdr = Frame(window, bg=PRIMARY)
 hdr.place(x=0, y=0, width=WW, height=sp(80))
 Label(hdr, text="证件号生成器", font=(F_UI, FS(15), "bold"),
       bg=PRIMARY, fg="#FFFFFF").place(x=sp(20), y=sp(12))
-Label(hdr, text="V2.9.4", font=(F_UI, FS(9), "bold"),
+Label(hdr, text="V2.9.5", font=(F_UI, FS(9), "bold"),
       bg=PRIMARY, fg="#9FC3F0").place(x=sp(150), y=sp(25))
 Label(hdr, text="信用代码 · 营业执照 · 身份证 · 手机号 · 银行卡",
       font=(F_UI, FS(8)), bg=PRIMARY, fg="#C9DDF7").place(x=sp(22), y=sp(49))
@@ -2811,12 +2832,19 @@ tip_canvas.bind("<Leave>", lambda e: tip_paused.__setitem__(0, False))
 # V2.9.4：窗口由固定尺寸改为可手动拖动 / 最大化。全部控件仍以基准客户区
 # WW×WH 作为布局基准（sp() 算出的像素坐标），窗口尺寸变化时按
 # kx = 现宽 / 基准宽、ky = 现高 / 基准高 重新落位；
-# 字号按 kf = min(kx, ky) 缩放（不小于基准、上限 2 倍，避免超大窗口字过大）；
+# 字号按 kf = min(kx, ky) 缩放（可缩小到基准的 62%、放大上限 2 倍）；
 # 「两端分散对齐」的字段名按新字号重新测量并重新均分字距，放大后依旧首尾对齐。
+# V2.9.5：修复两处问题——① 最小尺寸原先锁在已按 DPI 放大后的基准客户区上，
+# 拖动缩小会被弹回，现改为基准 × MIN_SCALE；② 字号原先只放大不缩小
+# （K_FONT_MIN = 1.0），缩小窗口时文字会溢出控件，现允许同步缩小。
+# 下限取 72%：再小时微软雅黑小字号会发虚、标签文字被控件宽度裁掉。
 BASE_W, BASE_H = WW, WH
-K_FONT_MIN, K_FONT_MAX = 1.0, 2.0
+K_FONT_MIN, K_FONT_MAX = 0.72, 2.0
+MIN_SCALE = 0.72                                  # 窗口最小客户区 = 基准 × 72%
 LAST_SIZE = [WW, WH]
+LAST_KF = [1.0]
 LAYOUT_SNAP = []
+_RESIZE_JOB = [None]
 
 
 def _place_num(v):
@@ -2847,12 +2875,16 @@ def _font_parts(widget):
 
 
 def _font_tuple(parts, kf):
-    """按缩放系数生成新字体元组（size 取负值表示像素字号）"""
+    """按缩放系数生成新字体元组；保留原字号的单位语义（正=磅值，负=像素值）"""
     fam, size, weight, slant, under, over = parts
-    base = abs(int(size or 0))
-    if base <= 0:
+    if not size:
         return None
-    spec = [fam, -max(7, int(round(base * kf)))]
+    if size > 0:
+        # 正数字号是磅值，等比缩放后仍用磅值，否则会被当成像素而急剧变小
+        nsize = max(6, int(round(size * kf)))
+    else:
+        nsize = -max(9, int(round(abs(size) * kf)))
+    spec = [fam, nsize]
     if weight == "bold":
         spec.append("bold")
     if slant == "italic":
@@ -2888,7 +2920,7 @@ def _spread_relayout(kx, ky, kf):
     """分散对齐字段名：按新字号重新测量字宽并重新均分字间距"""
     for grp in SPREAD_GROUPS:
         chars = grp["chars"]
-        px = max(7, int(round(abs(FS(grp["size"])) * kf)))
+        px = max(9, int(round(abs(FS(grp["size"])) * kf)))
         fnt = tkfont.Font(family=F_UI, size=-px)
         ws = [fnt.measure(c) for c in chars]
         wid = grp["wid"] * kx
@@ -2911,7 +2943,10 @@ def relayout(width, height):
     kx = width / float(BASE_W)
     ky = height / float(BASE_H)
     kf = max(K_FONT_MIN, min(K_FONT_MAX, min(kx, ky)))
-    do_font = kf > K_FONT_MIN + 0.001
+    # 缩小时字号同样需要重设（V2.9.5）；仅在 kf 明显变化时才批量改字体，避免拖动卡顿
+    do_font = abs(kf - LAST_KF[0]) > 0.005
+    if do_font:
+        LAST_KF[0] = kf
     for rec in LAYOUT_SNAP:
         g = rec["geom"]
         if g:
@@ -2946,18 +2981,36 @@ def relayout(width, height):
     LAST_SIZE[0], LAST_SIZE[1] = width, height
 
 
+def _apply_resize(w, h):
+    """防抖后真正执行重排"""
+    _RESIZE_JOB[0] = None
+    if (w, h) == (LAST_SIZE[0], LAST_SIZE[1]):
+        return
+    try:
+        relayout(w, h)
+    except Exception:
+        pass
+
+
 def _on_resize(event):
     """主窗口尺寸变化（拖动边框 / 双击标题栏 / 最大化 / 还原）"""
     if event.widget is not window:
         return
     if (event.width, event.height) == (LAST_SIZE[0], LAST_SIZE[1]):
         return
-    relayout(event.width, event.height)
+    # 拖动过程会连续触发 Configure，合并成一次重排，避免逐像素重排造成迟滞
+    if _RESIZE_JOB[0] is not None:
+        try:
+            window.after_cancel(_RESIZE_JOB[0])
+        except Exception:
+            pass
+    _RESIZE_JOB[0] = window.after(40, lambda: _apply_resize(event.width, event.height))
 
 
 window.update_idletasks()
-# 最小尺寸 = 基准客户区（再小卡片内文字会挤压），可任意放大
-window.minsize(BASE_W, BASE_H)
+# 最小尺寸 = 基准客户区 × MIN_SCALE：允许拖动缩小，又保证卡片内文字不挤压（V2.9.5）
+window.minsize(max(320, int(round(BASE_W * MIN_SCALE))),
+               max(480, int(round(BASE_H * MIN_SCALE))))
 window.resizable(True, True)
 LAST_SIZE[0], LAST_SIZE[1] = window.winfo_width(), window.winfo_height()
 LAYOUT_SNAP = snapshot_layout()
