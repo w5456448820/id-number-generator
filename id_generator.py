@@ -1299,13 +1299,19 @@ def flat_btn(parent, text, cmd, x, y, w, h, bg=PRIMARY, hover=PRIMARY_D, font=No
     return lbl
 
 
-def out_box(parent, x, y, w, h):
-    """结果输出框"""
+def out_box(parent, x, y, w, h, right=None):
+    """结果输出框
+
+    right 不为 None 时按右边缘（逻辑像素）定位宽度：宽度 = sp(right) - sp(x)。
+    这样各卡片输出框右边缘在高 DPI 下也不受 sp() 逐项取整累积误差影响，
+    可与同排「生 成」按钮保持完全一致的间距。
+    """
     box = Text(parent, font=(F_MONO, FS(9)), bg="#F7FAFD", fg=TXT, bd=0,
                highlightthickness=1, highlightbackground=CARD_BD,
                highlightcolor=PRIMARY, wrap="none",
                padx=sp(6), pady=sp(4))
-    box.place(x=sp(x), y=sp(y), width=sp(w), height=sp(h))
+    w_px = sp(w) if right is None else (sp(right) - sp(x))
+    box.place(x=sp(x), y=sp(y), width=w_px, height=sp(h))
     return box
 
 
@@ -2501,21 +2507,22 @@ Frame(cardBiz, bg=CARD_BD).place(x=sp(16), y=sp(70), width=sp(500), height=1)
 
 Label(cardBiz, text="统一社会信用代码", font=(F_UI, FS(8)),
       bg=CARD, fg=TXT).place(x=sp(16), y=sp(88))
-EditText = out_box(cardBiz, 112, 80, 276, 32)
+EditText = out_box(cardBiz, 112, 80, 276, 32, right=388)
 
 Label(cardBiz, text="营业执照注册号", font=(F_UI, FS(8)),
       bg=CARD, fg=TXT).place(x=sp(16), y=sp(128))
-EditText3 = out_box(cardBiz, 112, 120, 276, 32)
+EditText3 = out_box(cardBiz, 112, 120, 276, 32, right=388)
 
 Label(cardBiz, text="组织机构代码", font=(F_UI, FS(8)),
       bg=CARD, fg=TXT).place(x=sp(16), y=sp(168))
-EditText1 = out_box(cardBiz, 112, 160, 276, 32)
+EditText1 = out_box(cardBiz, 112, 160, 276, 32, right=388)
 
 
 # ---- 9.3 身份证号码卡片（地区 + 出生日期 + 性别） ----
 card3 = make_card(290, 172)
 card_title(card3, "身份证号码", "18 位 · GB 11643-1999，含校验位")
-EditText2 = out_box(card3, 14, 32, 392, 32)
+# 输出框统一右边缘 x=388（x14 + 宽 374），与「生 成」按钮左边缘 sp(398) 留 sp(10) 间距
+EditText2 = out_box(card3, 14, 32, 374, 32, right=388)
 
 Frame(card3, bg=CARD_BD).place(x=sp(16), y=sp(72), width=sp(500), height=1)
 
@@ -2577,7 +2584,7 @@ Label(cardPhone, text="运营商", font=(F_UI, FS(8)),
 phone_isp_var = StringVar(value=RANDOM_TEXT)
 isp_box = make_combo(cardPhone, phone_isp_var,
                      [RANDOM_TEXT] + PHONE_ISPS, 340, 32, 100)
-EditText4 = out_box(cardPhone, 14, 64, 404, 30)
+EditText4 = out_box(cardPhone, 14, 64, 374, 32, right=388)
 
 
 # ---- 9.5 银行卡号卡片 ----
@@ -2595,16 +2602,18 @@ card_type_var = StringVar(value=RANDOM_TEXT)
 type_box = make_combo(cardBank, card_type_var,
                       [RANDOM_TEXT, "借记卡", "信用卡", "准贷记卡", "预付费卡"],
                       298, 32, 92)
-EditText5 = out_box(cardBank, 14, 64, 404, 30)
+EditText5 = out_box(cardBank, 14, 64, 374, 32, right=388)
 
 
 # ---- 9.6 各卡片生成按钮 ----
+# 六个「生 成」按钮统一规格：x=sp(398)、宽 sp(120)、高 sp(32)，右边缘固定在 sp(518)，
+# 距卡片右内边缘 sp(14)（卡片宽 sp(532)）；y 与同行输出框完全一致，天然垂直居中。
 flat_btn(cardBiz, "生 成", lambda: _gen(EditText, printtext1), 398, 80, 120, 32)
 flat_btn(cardBiz, "生 成", lambda: _gen(EditText3, printtext4), 398, 120, 120, 32)
 flat_btn(cardBiz, "生 成", lambda: _gen(EditText1, printtext2), 398, 160, 120, 32)
-flat_btn(card3, "生 成", lambda: _gen(EditText2, printtext3), 414, 32, 104, 32)
-flat_btn(cardPhone, "生 成", lambda: _gen(EditText4, printtext5), 426, 64, 92, 30)
-flat_btn(cardBank, "生 成", lambda: _gen(EditText5, printtext6), 426, 64, 92, 30)
+flat_btn(card3, "生 成", lambda: _gen(EditText2, printtext3), 398, 32, 120, 32)
+flat_btn(cardPhone, "生 成", lambda: _gen(EditText4, printtext5), 398, 64, 120, 32)
+flat_btn(cardBank, "生 成", lambda: _gen(EditText5, printtext6), 398, 64, 120, 32)
 
 
 # ---- 9.7 标题栏按钮 ----
