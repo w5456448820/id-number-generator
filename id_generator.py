@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-证件号生成器 V2.8（ZhengJianHaoGenerator）
+证件号生成器 V2.9（ZhengJianHaoGenerator）
 基于原作者 V1.0.0 扩展的单文件 Tkinter 桌面工具，可离线生成六类随机虚构号码：
 统一社会信用代码、营业执照注册号、组织机构代码、居民身份证号码、手机号码、银行卡号。
 
@@ -19,7 +19,8 @@
 版本演进：V1.0.0 起扩展身份证与三级行政区划；V2.4 加营业执照注册号；
 V2.5 企业类号码独立地区；V2.6 三类企业号码合并为同一区域；V2.7 加手机号、
 银行卡号与联网数据更新；V2.8 全界面 DPI 自适应、银行模糊搜索、离线数据内置、
-运行时目录改为程序目录 temp（正常退出自动清理）。
+运行时目录改为程序目录 temp（正常退出自动清理）；V2.9 顶部蓝框高度收紧、窗口
+高度同步缩减 16px、底部合规声明滚动文字改为红色。
 
 【用途声明】本程序生成的号码均为随机虚构，仅供软件开发测试、系统联调、
 数据脱敏演示等合法场景使用。严禁用于伪造证件、冒用他人身份、绕过实名认证
@@ -372,7 +373,7 @@ def cleanup_runtime_dir():
 
 
 def user_data_dir():
-    """运行时数据目录（V2.8：程序目录 temp\data，退出自动清理）"""
+    """运行时数据目录（V2.9：程序目录 temp\data，退出自动清理）"""
     if not DATA_DIR:
         init_runtime_dir()
     return DATA_DIR
@@ -505,7 +506,7 @@ def reload_phone():
 
 
 # ---- 3.3 启动即加载（必须在界面构建之前执行） ----
-# V2.8：启动即初始化运行时数据目录（程序目录 temp\data），顺带清理上次异常退出的残留
+# V2.9：启动即初始化运行时数据目录（程序目录 temp\data），顺带清理上次异常退出的残留
 init_runtime_dir()
 
 reload_regions()
@@ -838,7 +839,7 @@ def _http_get(url, timeout=180):
     req = urllib.request.Request(url, headers={
         "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                        "AppleWebKit/537.36 (KHTML, like Gecko) "
-                       "ZhengJianHaoGenerator/2.8"),
+                       "ZhengJianHaoGenerator/2.9"),
         "Accept": "*/*",
         "Accept-Language": "zh-CN,zh;q=0.9",
     })
@@ -1205,9 +1206,9 @@ except Exception:
     _scr_w, _scr_h = 1920, 1080
 
 # S：最终布局缩放系数。按系统 DPI 放大；屏幕高度不足时按高度收缩，
-# 保证 560x762 的基准窗口（卡片区 + 底部仓库链接行 + 合规声明滚动区）在
+# 保证 560x746 的基准窗口（卡片区 + 底部仓库链接行 + 合规声明滚动区）在
 # 1366x768 加 150% 等组合下也能完整显示。
-S = min(DPI_SCALE, max(0.80, (_scr_h - 96) / 762.0))
+S = min(DPI_SCALE, max(0.80, (_scr_h - 96) / 746.0))
 S = max(0.80, S)
 
 
@@ -1221,8 +1222,8 @@ def FS(size):
     return -max(7, int(round(size * S * 96.0 / 72.0)))
 
 
-WW, WH = sp(560), sp(762)
-window.title("证件号生成器 V2.8")
+WW, WH = sp(560), sp(746)
+window.title("证件号生成器 V2.9")
 window.geometry("%dx%d+%d+%d" % (WW, WH,
                                  max(0, (_scr_w - WW) // 2),
                                  max(0, (_scr_h - WH) // 3)))
@@ -2304,7 +2305,7 @@ def about_text():
     dist_n = len(ALL_DISTRICT_CODES)
     bank_n, bin_n, seg_n = len(BANKS), bins_total_all(), seg_total_all()
     bd, pd = bundled_date("banks.json"), bundled_date("phonearea.json")
-    return f"""证件号生成器 V2.8
+    return f"""证件号生成器 V2.9
 
 【用途】
 生成统一社会信用代码、营业执照注册号、组织机构代码、居民身份证号、手机号、
@@ -2321,6 +2322,13 @@ def about_text():
 内置数据与本机联网更新后的版本已比对一致（省市区三级结构、银行 BIN、号段逐项相
 同），无需联网更新即可完整使用；未联网的电脑可把程序连同三份内置数据一起拷走
 直接运行。
+
+【V2.9 更新】
+1. 版本号、界面文案与本说明同步更新为 V2.9；
+2. 顶部标题栏蓝框高度由 96 收紧至 80（宽度保持满宽），标题、版本号、副标题与右上
+   “数据更新 / 关于 / 重置”三个按钮在新高度内上下垂直居中且互不重叠；卡片区整体
+   上移 16px，窗口总高由 762 缩减至 746，底部仓库链接与合规声明滚动区同步上移；
+3. 底部合规声明滚动区文字改为红色（#C0392B），滚动与省略号逻辑保持不变。
 
 【V2.8 更新】
 1. 界面按系统 DPI 缩放（100% / 125% / 150% / 200%），修复标题栏副标题、卡片
@@ -2382,6 +2390,9 @@ V2.4    新增居民身份证号码（GB 11643-1999）
 V2.5    出生日期支持手输与日历选择，地区码按真实行政区划联动
 V2.6    新增数据联网更新（行政区划 / 银行 / 手机号段）
 V2.7    新增手机号码与银行卡号生成
+V2.9    版本号升级 V2.9；顶部蓝框高度 96 → 80（标题 / 版本号 / 副标题与三个按钮
+        垂直居中、互不重叠），卡片区与窗口高度同步上移 16px（762 → 746）；底部合规
+        声明滚动文字改为红色，滚动与省略号逻辑不变
 V2.8    高 DPI 界面自适应；银行字段模糊搜索；运行时临时数据目录；行政区划
         改由国家民政部官网下载解析，第三方数据明确标注非官方来源；内置离线
         数据可见化（记录数 / 内置版本日期 / 断网可用说明）
@@ -2435,16 +2446,18 @@ def about1():
 
 # ---- 9.1 顶部标题栏 ----
 hdr = Frame(window, bg=PRIMARY)
-hdr.place(x=0, y=0, width=WW, height=sp(96))
+# 蓝框高度 sp(80)（V2.9 由 sp(96) 收紧，宽度仍为满宽 WW）；
+# 内部左侧标题 / 版本号 / 副标题与右上三按钮整组上下垂直居中，互不重叠。
+hdr.place(x=0, y=0, width=WW, height=sp(80))
 Label(hdr, text="证件号生成器", font=(F_UI, FS(15), "bold"),
-      bg=PRIMARY, fg="#FFFFFF").place(x=sp(20), y=sp(3))
-Label(hdr, text="V2.8", font=(F_UI, FS(9), "bold"),
-      bg=PRIMARY, fg="#9FC3F0").place(x=sp(150), y=sp(16))
+      bg=PRIMARY, fg="#FFFFFF").place(x=sp(20), y=sp(12))
+Label(hdr, text="V2.9", font=(F_UI, FS(9), "bold"),
+      bg=PRIMARY, fg="#9FC3F0").place(x=sp(150), y=sp(25))
 Label(hdr, text="信用代码 · 营业执照 · 身份证 · 手机号 · 银行卡",
-      font=(F_UI, FS(8)), bg=PRIMARY, fg="#C9DDF7").place(x=sp(22), y=sp(40))
+      font=(F_UI, FS(8)), bg=PRIMARY, fg="#C9DDF7").place(x=sp(22), y=sp(49))
 
 # ---- 9.2 企业类号码卡片（地区 + 三类号码） ----
-cardBiz = make_card(100, 200)
+cardBiz = make_card(84, 200)
 card_title(cardBiz, "企业类号码", "三类号码共用下方地区")
 
 hyphen_var = BooleanVar(value=True)
@@ -2500,7 +2513,7 @@ EditText1 = out_box(cardBiz, 112, 160, 276, 32)
 
 
 # ---- 9.3 身份证号码卡片（地区 + 出生日期 + 性别） ----
-card3 = make_card(306, 172)
+card3 = make_card(290, 172)
 card_title(card3, "身份证号码", "18 位 · GB 11643-1999，含校验位")
 EditText2 = out_box(card3, 14, 32, 392, 32)
 
@@ -2550,7 +2563,7 @@ id_hint.place(x=sp(16), y=sp(150))
 
 
 # ---- 9.4 手机号码卡片 ----
-cardPhone = make_card(484, 98)
+cardPhone = make_card(468, 98)
 card_title(cardPhone, "手机号码", "11 位 · 归属地随地区 / 运营商")
 Label(cardPhone, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB).place(x=sp(16), y=sp(37))
 phone_prov_var = StringVar(value=RANDOM_TEXT)
@@ -2568,7 +2581,7 @@ EditText4 = out_box(cardPhone, 14, 64, 404, 30)
 
 
 # ---- 9.5 银行卡号卡片 ----
-cardBank = make_card(588, 120)
+cardBank = make_card(572, 120)
 card_title(cardBank, "银行卡号", "BIN 前缀 + Luhn 校验，随机虚构")
 Label(cardBank, text="银行", font=(F_UI, FS(9)), bg=CARD, fg=TXT).place(x=sp(16), y=sp(37))
 bank_var = StringVar(value=RANDOM_TEXT)
@@ -2595,13 +2608,13 @@ flat_btn(cardBank, "生 成", lambda: _gen(EditText5, printtext6), 426, 64, 92, 
 
 
 # ---- 9.7 标题栏按钮 ----
-# 蓝框高度 sp(96)，蓝框垂直中线 y = sp(48)；按钮高 sp(28)，故按钮 y = sp(48 - 14) = sp(34)，
+# 蓝框高度 sp(80)，蓝框垂直中线 y = sp(40)；按钮高 sp(28)，故按钮 y = sp(40 - 14) = sp(26)，
 # 三个按钮因此在蓝框内上下垂直居中（靠右排布，与左侧标题 / 副标题互不重叠）
-flat_btn(hdr, "数据更新", data_manager, 344, 34, 78, 28,
+flat_btn(hdr, "数据更新", data_manager, 344, 26, 78, 28,
          bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
-flat_btn(hdr, "关 于", about1, 428, 34, 56, 28,
+flat_btn(hdr, "关 于", about1, 428, 26, 56, 28,
          bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
-flat_btn(hdr, "重 置", reset_all, 490, 34, 56, 28,
+flat_btn(hdr, "重 置", reset_all, 490, 26, 56, 28,
          bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
 
 
@@ -2627,24 +2640,25 @@ month_box.bind("<<ComboboxSelected>>", on_date_change)
 
 
 # ---- 9.10 底部项目仓库链接（水平居中，位于合规声明滚动区上方） ----
-# 卡片区底边 sp(708) -> 链接 y=sp(710)（标签高约 sp(18)）-> 分隔线 sp(730)
-# -> 滚动区 y=sp(734) 高 sp(24)，窗口高按 sp(762) 收口，最紧凑且互不重叠。
+# 卡片区底边 sp(692) -> 链接 y=sp(694)（标签高约 sp(18)）-> 分隔线 sp(714)
+# -> 滚动区 y=sp(718) 高 sp(24)，窗口高按 sp(746) 收口，最紧凑且互不重叠。
 # 完整地址 + 下划线 + 手型光标，relx=0.5 + anchor="n" 保证窗口内水平居中。
 repo_lbl = Label(window, text="项目仓库：" + REPO_URL,
                  font=(F_UI, FS(8), "underline"), bg=BG, fg=LINK,
                  bd=0, cursor="hand2", anchor="n")
-repo_lbl.place(relx=0.5, y=sp(710), anchor="n")
+repo_lbl.place(relx=0.5, y=sp(694), anchor="n")
 repo_lbl.bind("<Button-1>", open_repo)
 repo_lbl.bind("<Enter>", lambda e: repo_lbl.configure(fg=LINK_H))
 repo_lbl.bind("<Leave>", lambda e: repo_lbl.configure(fg=LINK))
 
 
 # ---- 9.11 底部合规声明滚动区 ----
-Frame(window, bg=CARD_BD).place(x=sp(16), y=sp(730), width=sp(528), height=1)
+Frame(window, bg=CARD_BD).place(x=sp(16), y=sp(714), width=sp(528), height=1)
 tip_canvas = Canvas(window, bg=BG, highlightthickness=0, bd=0)
-tip_canvas.place(x=0, y=sp(734), width=WW, height=sp(24))
+tip_canvas.place(x=0, y=sp(718), width=WW, height=sp(24))
+# V2.9：滚动声明文字改为红色（DANGER #C0392B），滚动 / 省略号逻辑不变
 tip_item = tip_canvas.create_text(WW, sp(12), text=TIP_TEXT, anchor="w",
-                                  font=(F_UI, FS(8)), fill=SUB)
+                                  font=(F_UI, FS(8)), fill=DANGER)
 tip_paused = [False]
 
 
