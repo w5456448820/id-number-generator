@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-证件号生成器 V2.9.3（ZhengJianHaoGenerator）
+证件号生成器 V2.9.4（ZhengJianHaoGenerator）
 基于原作者 V1.0.0 扩展的单文件 Tkinter 桌面工具，可离线生成六类随机虚构号码：
 统一社会信用代码、营业执照注册号、组织机构代码、居民身份证号码、手机号码、银行卡号。
 
@@ -25,7 +25,8 @@ V2.5 企业类号码独立地区；V2.6 三类企业号码合并为同一区域�
 对齐方式推广到全部卡片——企业类号码三个长字段名与各地区行、手机号码、银行卡号
 标签首尾分散对齐，地区行控件列与身份证卡逐列对齐；V2.9.3 手机号卡（运营商独立成行）
 与银行卡卡（行名 / 卡类型 / 卡号各占一行）改为「输入在上、输出在下」，银行卡「行名」
-改为与「卡类型」同款下拉框（仅用于测试，禁止伪造证件）。
+改为与「卡类型」同款下拉框；V2.9.4 支持手动拖动缩放窗口，全部控件按比例重排、
+字号随窗口缩放，标签分散对齐字距随字号重算（仅用于测试，禁止伪造证件）。
 
 【用途声明】本程序生成的号码均为随机虚构，仅供软件开发测试、系统联调、
 数据脱敏演示等合法场景使用。严禁用于伪造证件、冒用他人身份、绕过实名认证
@@ -845,7 +846,7 @@ def _http_get(url, timeout=180):
     req = urllib.request.Request(url, headers={
         "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                        "AppleWebKit/537.36 (KHTML, like Gecko) "
-                       "ZhengJianHaoGenerator/2.9.3"),
+                       "ZhengJianHaoGenerator/2.9.4"),
         "Accept": "*/*",
         "Accept-Language": "zh-CN,zh;q=0.9",
     })
@@ -1229,7 +1230,7 @@ def FS(size):
 
 
 WW, WH = sp(560), sp(896)
-window.title("证件号生成器 V2.9.3")
+window.title("证件号生成器 V2.9.4")
 window.geometry("%dx%d+%d+%d" % (WW, WH,
                                  max(0, (_scr_w - WW) // 2),
                                  max(0, (_scr_h - WH) // 3)))
@@ -1294,6 +1295,11 @@ def card_title(parent, title, note):
           ).place(x=sp(116), y=sp(10))
 
 
+# V2.9.4：记录所有「两端分散对齐」标签组，窗口手动缩放时按新字号重算字距，
+# 保证放大 / 缩小后各行字段名首尾仍然严格对齐（字距需跟随字号重新均分）。
+SPREAD_GROUPS = []
+
+
 def spread_label(parent, text, bx, by, bwidth, size=9, fg=None, bg=CARD):
     """字段名「两端分散对齐」：首字左缘固定在 bx、末字右缘固定在 bx+bwidth，
     字数少于槽宽时把缺口均分到字间距（Tk 无字距参数，故逐字排布实现），
@@ -1304,10 +1310,16 @@ def spread_label(parent, text, bx, by, bwidth, size=9, fg=None, bg=CARD):
     x0, wid = sp(bx), sp(bwidth)
     gap = (wid - sum(ws)) / (len(chars) - 1) if len(chars) > 1 else 0
     pos = x0
+    labels = []
     for c, wc in zip(chars, ws):
-        Label(parent, text=c, font=(F_UI, FS(size)), bg=bg, fg=fg or TXT,
-              padx=0, bd=0).place(x=int(round(pos)), y=sp(by), anchor="w")
+        lbl = Label(parent, text=c, font=(F_UI, FS(size)), bg=bg, fg=fg or TXT,
+                    padx=0, bd=0)
+        lbl.place(x=int(round(pos)), y=sp(by), anchor="w")
+        labels.append(lbl)
         pos += wc + gap
+    SPREAD_GROUPS.append({"text": text, "chars": chars, "x0": x0, "y": sp(by),
+                          "wid": wid, "size": size, "labels": labels})
+    return labels
 
 
 def flat_btn(parent, text, cmd, x, y, w, h, bg=PRIMARY, hover=PRIMARY_D, font=None):
@@ -2011,7 +2023,9 @@ def tip_scroll():
             tip_canvas.move(tip_item, -1, 0)
             bbox = tip_canvas.bbox(tip_item)
             if bbox and bbox[2] < 0:
-                tip_canvas.coords(tip_item, WW, sp(12))
+                # V2.9.4：回到右边缘时取当前画布宽度与当前文字中线，
+                # 窗口手动缩放后仍从可视区右侧重新滚入，不跑到窗口外
+                tip_canvas.coords(tip_item, tip_canvas.winfo_width(), TIP_CY[0])
         except Exception:
             pass
     window.after(30, tip_scroll)
@@ -2333,7 +2347,7 @@ def about_text():
     dist_n = len(ALL_DISTRICT_CODES)
     bank_n, bin_n, seg_n = len(BANKS), bins_total_all(), seg_total_all()
     bd, pd = bundled_date("banks.json"), bundled_date("phonearea.json")
-    return f"""证件号生成器 V2.9.3
+    return f"""证件号生成器 V2.9.4
 
 【用途】
 生成统一社会信用代码、营业执照注册号、组织机构代码、居民身份证号、手机号、
@@ -2350,6 +2364,15 @@ def about_text():
 内置数据与本机联网更新后的版本已比对一致（省市区三级结构、银行 BIN、号段逐项相
 同），无需联网更新即可完整使用；未联网的电脑可把程序连同三份内置数据一起拷走
 直接运行。
+
+【V2.9.4 更新】
+1. 版本号同步为 2.9.4，界面标题、标题栏、关于窗口与本说明一并更新；
+2. 支持手动拖动调整窗口大小：取消固定尺寸锁定，最小尺寸锁定为 560 × 896；
+3. 窗口缩放时全部卡片、控件按比例重排，横向与纵向分别按窗口宽高比缩放，非等比
+   拉伸下也不越界、不重叠；
+4. 字号随窗口等比放大（系数上限 2 倍），分散对齐标签按新字号重新测量字宽并重算
+   字间距，首字左缘与末字右缘恒与基准一致；
+5. 底部声明滚动区随画布宽高缩放，文字始终从右侧滚入并保持垂直居中。
 
 【V2.9.3 更新】
 1. 版本号同步为 2.9.3，界面标题、标题栏、关于窗口与本说明一并更新；本版合并
@@ -2471,6 +2494,9 @@ V2.9.2  分散对齐推广到全部卡片：企业类号码三个字段名有效
         「手机号码」「银行卡号」有效宽 sp(52)、右缘 sp(68)；企业卡与手机号卡的地区行
         改用与身份证卡同一三列网格（sp(80) / sp(216) / sp(356)，列宽 sp(108)），
         六卡字段名标签列、输入框列（116 / 388）、按钮列（398）横向一致
+V2.9.4  支持手动拖动调整窗口大小：取消固定尺寸锁定，最小尺寸 560 × 896；全部控件
+        按窗口宽高分别等比重排，非等比拉伸不越界不重叠；字号随窗口缩放（上限 2 倍），
+        分散对齐标签按新字号重算字距；底部声明滚动区随画布缩放
 V2.9.3  手机号卡与银行卡卡改「输入在上、输出在下」：运营商独立成行、行名 / 卡类型 /
         卡号各占一行；银行卡「行名」改为与「卡类型」同款下拉框（随机 + 全部银行名，
         选中后刷新匹配提示），两者左右边缘与高度逐像素对齐；卡片区底边 732 → 842，
@@ -2530,7 +2556,7 @@ hdr = Frame(window, bg=PRIMARY)
 hdr.place(x=0, y=0, width=WW, height=sp(80))
 Label(hdr, text="证件号生成器", font=(F_UI, FS(15), "bold"),
       bg=PRIMARY, fg="#FFFFFF").place(x=sp(20), y=sp(12))
-Label(hdr, text="V2.9.3", font=(F_UI, FS(9), "bold"),
+Label(hdr, text="V2.9.4", font=(F_UI, FS(9), "bold"),
       bg=PRIMARY, fg="#9FC3F0").place(x=sp(150), y=sp(25))
 Label(hdr, text="信用代码 · 营业执照 · 身份证 · 手机号 · 银行卡",
       font=(F_UI, FS(8)), bg=PRIMARY, fg="#C9DDF7").place(x=sp(22), y=sp(49))
@@ -2769,6 +2795,8 @@ repo_lbl.bind("<Leave>", lambda e: repo_lbl.configure(fg=LINK))
 Frame(window, bg=CARD_BD).place(x=sp(16), y=sp(862), width=sp(528), height=1)
 tip_canvas = Canvas(window, bg=BG, highlightthickness=0, bd=0)
 tip_canvas.place(x=0, y=sp(866), width=WW, height=sp(24))
+# 滚动文字的垂直中线（随窗口高度缩放，见 9.12）
+TIP_CY = [sp(12)]
 # V2.9：滚动声明文字改为红色（DANGER #C0392B），滚动 / 省略号逻辑不变
 tip_item = tip_canvas.create_text(WW, sp(12), text=TIP_TEXT, anchor="w",
                                   font=(F_UI, FS(8)), fill=DANGER)
@@ -2777,6 +2805,163 @@ tip_paused = [False]
 
 tip_canvas.bind("<Enter>", lambda e: tip_paused.__setitem__(0, True))
 tip_canvas.bind("<Leave>", lambda e: tip_paused.__setitem__(0, False))
+
+
+# ---- 9.12 窗口手动调整大小（可拉伸 + 全界面按比例重排） ----
+# V2.9.4：窗口由固定尺寸改为可手动拖动 / 最大化。全部控件仍以基准客户区
+# WW×WH 作为布局基准（sp() 算出的像素坐标），窗口尺寸变化时按
+# kx = 现宽 / 基准宽、ky = 现高 / 基准高 重新落位；
+# 字号按 kf = min(kx, ky) 缩放（不小于基准、上限 2 倍，避免超大窗口字过大）；
+# 「两端分散对齐」的字段名按新字号重新测量并重新均分字距，放大后依旧首尾对齐。
+BASE_W, BASE_H = WW, WH
+K_FONT_MIN, K_FONT_MAX = 1.0, 2.0
+LAST_SIZE = [WW, WH]
+LAYOUT_SNAP = []
+
+
+def _place_num(v):
+    """place_info 取数值；未设置返回 None"""
+    try:
+        s = str(v).strip()
+        return None if s == "" else float(s)
+    except Exception:
+        return None
+
+
+def _widgets(root):
+    """递归遍历全部子控件"""
+    for c in root.winfo_children():
+        yield c
+        for sub in _widgets(c):
+            yield sub
+
+
+def _font_parts(widget):
+    """读取控件当前字体：family / size / weight / slant / underline / overstrike"""
+    try:
+        f = tkfont.Font(font=widget.cget("font"))
+        return (f.actual("family"), f.actual("size"), f.actual("weight"),
+                f.actual("slant"), f.actual("underline"), f.actual("overstrike"))
+    except Exception:
+        return None
+
+
+def _font_tuple(parts, kf):
+    """按缩放系数生成新字体元组（size 取负值表示像素字号）"""
+    fam, size, weight, slant, under, over = parts
+    base = abs(int(size or 0))
+    if base <= 0:
+        return None
+    spec = [fam, -max(7, int(round(base * kf)))]
+    if weight == "bold":
+        spec.append("bold")
+    if slant == "italic":
+        spec.append("italic")
+    if under:
+        spec.append("underline")
+    if over:
+        spec.append("overstrike")
+    return tuple(spec)
+
+
+def snapshot_layout():
+    """记录全部控件的基准几何与基准字体，作为缩放重排的还原基准"""
+    snap = []
+    for w in _widgets(window):
+        info = w.place_info()
+        rec = {"w": w, "geom": None, "font": _font_parts(w)}
+        if info:
+            rec["geom"] = {
+                "x": _place_num(info.get("x")), "y": _place_num(info.get("y")),
+                "width": _place_num(info.get("width")),
+                "height": _place_num(info.get("height")),
+                "relx": info.get("relx"), "rely": info.get("rely"),
+                "relwidth": info.get("relwidth"),
+                "relheight": info.get("relheight"),
+                "anchor": info.get("anchor"),
+            }
+        snap.append(rec)
+    return snap
+
+
+def _spread_relayout(kx, ky, kf):
+    """分散对齐字段名：按新字号重新测量字宽并重新均分字间距"""
+    for grp in SPREAD_GROUPS:
+        chars = grp["chars"]
+        px = max(7, int(round(abs(FS(grp["size"])) * kf)))
+        fnt = tkfont.Font(family=F_UI, size=-px)
+        ws = [fnt.measure(c) for c in chars]
+        wid = grp["wid"] * kx
+        gap = (wid - sum(ws)) / (len(chars) - 1) if len(chars) > 1 else 0
+        pos = grp["x0"] * kx
+        y = int(round(grp["y"] * ky))
+        for lbl, wc in zip(grp["labels"], ws):
+            try:
+                lbl.configure(font=(F_UI, -px))
+                lbl.place_configure(x=int(round(pos)), y=y)
+            except Exception:
+                pass
+            pos += wc + gap
+
+
+def relayout(width, height):
+    """按当前客户区尺寸重排全部控件（基准 WW×WH -> width×height）"""
+    if width <= 1 or height <= 1:
+        return
+    kx = width / float(BASE_W)
+    ky = height / float(BASE_H)
+    kf = max(K_FONT_MIN, min(K_FONT_MAX, min(kx, ky)))
+    do_font = kf > K_FONT_MIN + 0.001
+    for rec in LAYOUT_SNAP:
+        g = rec["geom"]
+        if g:
+            kw = {}
+            if g["x"] is not None:
+                kw["x"] = int(round(g["x"] * kx))
+            if g["y"] is not None:
+                kw["y"] = int(round(g["y"] * ky))
+            if g["width"] is not None:
+                kw["width"] = max(1, int(round(g["width"] * kx)))
+            if g["height"] is not None:
+                kw["height"] = max(1, int(round(g["height"] * ky)))
+            if kw:
+                try:
+                    rec["w"].place_configure(**kw)
+                except Exception:
+                    pass
+        if do_font and rec["font"] is not None:
+            spec = _font_tuple(rec["font"], kf)
+            if spec:
+                try:
+                    rec["w"].configure(font=spec)
+                except Exception:
+                    pass
+    _spread_relayout(kx, ky, kf)
+    # 底部声明滚动文字随画布高度重新垂直居中
+    TIP_CY[0] = int(round(sp(12) * ky))
+    try:
+        tip_canvas.coords(tip_item, tip_canvas.winfo_width(), TIP_CY[0])
+    except Exception:
+        pass
+    LAST_SIZE[0], LAST_SIZE[1] = width, height
+
+
+def _on_resize(event):
+    """主窗口尺寸变化（拖动边框 / 双击标题栏 / 最大化 / 还原）"""
+    if event.widget is not window:
+        return
+    if (event.width, event.height) == (LAST_SIZE[0], LAST_SIZE[1]):
+        return
+    relayout(event.width, event.height)
+
+
+window.update_idletasks()
+# 最小尺寸 = 基准客户区（再小卡片内文字会挤压），可任意放大
+window.minsize(BASE_W, BASE_H)
+window.resizable(True, True)
+LAST_SIZE[0], LAST_SIZE[1] = window.winfo_width(), window.winfo_height()
+LAYOUT_SNAP = snapshot_layout()
+window.bind("<Configure>", _on_resize)
 
 
 # =============================================================================
