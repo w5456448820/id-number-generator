@@ -89,7 +89,7 @@ from tkinter import font as tkfont
 # 程序内所有可见版本号一律引用这两个常量，禁止再写裸字符串，避免出现
 # 「界面 V3.1、构建产物 3.1.1、源码注释 V3.1.5」这类多轨并存。
 # -----------------------------------------------------------------------------
-APP_VERSION = "3.1.12"               # 语义版本号：exe / spec / README / 关于窗口
+APP_VERSION = "3.2.0"               # 语义版本号：exe / spec / README / 关于窗口
 APP_VERSION_TAG = "V" + APP_VERSION  # 界面显示用（带 V 前缀）
 
 
@@ -541,27 +541,116 @@ def init_runtime_dir():
     return data
 
 
+# ---- 2.2b 用户指定的保存文件夹（更新数据 + 生成的证件照） ----
+# V3.2.0：联网更新的数据文件与生成的证件照不再固定写到 %LOCALAPPDATA% 或程序目录，
+# 统一落到用户主动选择的保存文件夹下：
+#   <保存文件夹>\data    四类更新数据（pca-code / banks / phonearea / nations）
+#   <保存文件夹>\photos  证件照输出（彩色 + 黑白）
+# 选择结果持久化在 %LOCALAPPDATA%\ZhengJianHaoGenerator\config.json，下次启动沿用；
+# 未指定保存文件夹时不做任何隐式写入，执行更新 / 生成照片前提示用户选择文件夹。
+CONFIG_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
+                          APP_NAME)
+CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
+SAVE_ROOT = ""                     # 用户指定的保存文件夹（空串 = 未指定）
+SAVE_SUBDATA = "data"              # 更新数据子目录名
+SAVE_SUBPHOTO = "photos"           # 证件照子目录名
+
+
+def load_config():
+    """读取本机配置（保存文件夹等），失败返回空字典"""
+    try:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        return raw if isinstance(raw, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_config(updates):
+    """合并写入本机配置；成功返回 True"""
+    cfg = load_config()
+    cfg.update(updates or {})
+    try:
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        return True
+    except Exception:
+        return False
+
+
+def save_root():
+    """用户指定的保存文件夹：未指定或已被删除时返回空串"""
+    if SAVE_ROOT and os.path.isdir(SAVE_ROOT):
+        return SAVE_ROOT
+    return ""
+
+
+def init_save_root():
+    """启动时读取上次选择的保存文件夹（路径已不存在则视为未指定）"""
+    global SAVE_ROOT
+    p = str(load_config().get("save_root") or "").strip()
+    SAVE_ROOT = p if (p and os.path.isdir(p)) else ""
+    return SAVE_ROOT
+
+
+def set_save_root(path):
+    """设置并持久化保存文件夹，同时切换更新数据目录。返回 (是否成功, 路径或原因)"""
+    global SAVE_ROOT
+    p = (path or "").strip().strip('"').rstrip("\\/")
+    if not p:
+        return False, "未选择文件夹"
+    if not os.path.isdir(p):
+        try:
+            os.makedirs(p, exist_ok=True)
+        except Exception as e:
+            return False, "目录不可创建：%s" % e
+    if not _dir_writable(p):
+        return False, "目录不可写：%s" % p
+    SAVE_ROOT = p
+    save_config({"save_root": p})
+    try:
+        init_update_dir()               # 更新数据目录随保存文件夹切换
+    except Exception:
+        pass
+    return True, p
+
+
+def data_save_dir():
+    """更新数据目录 <保存文件夹>\\data；未指定保存文件夹时返回空串（不创建任何目录）"""
+    root = save_root()
+    if not root:
+        return ""
+    d = os.path.join(root, SAVE_SUBDATA)
+    try:
+        os.makedirs(d, exist_ok=True)
+    except Exception:
+        return ""
+    return d
+
+
+def photo_save_dir():
+    """证件照目录 <保存文件夹>\\photos；未指定保存文件夹时返回空串（不创建任何目录）"""
+    root = save_root()
+    if not root:
+        return ""
+    d = os.path.join(root, SAVE_SUBPHOTO)
+    try:
+        os.makedirs(d, exist_ok=True)
+    except Exception:
+        return ""
+    return d
+
+
 def init_update_dir():
     r"""
     初始化联网更新数据的持久目录（只创建，不清理）：
-      %LOCALAPPDATA%\ZhengJianHaoGenerator\data
-    放不下或不可写时退化到 程序目录\data-upd。
+      <用户保存文件夹>\data
+    未指定保存文件夹时不创建目录，UPD_DIR 留空串，程序只使用随程序内置数据。
     """
     global UPD_DIR
-    base = (os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"))
-    cand = os.path.join(base, APP_NAME, "data")
-    try:
-        os.makedirs(cand, exist_ok=True)
-        UPD_DIR = cand
-        return cand
-    except Exception:
-        pass
-    cand = os.path.join(program_dir(), "data-upd")
-    try:
-        os.makedirs(cand, exist_ok=True)
-        UPD_DIR = cand
-    except Exception:
-        UPD_DIR = ""
+    cand = data_save_dir()
+    UPD_DIR = cand or ""
     return UPD_DIR
 
 
@@ -594,11 +683,13 @@ def user_data_dir():
 
 
 def data_path(name):
-    """数据文件查找顺序：联网更新持久目录 -> 运行时数据目录 -> 打包内置资源 -> 源码目录"""
+    """数据文件查找顺序：用户保存文件夹的更新数据 -> 运行时数据目录 -> 打包内置资源 -> 源码目录"""
     try:
-        up = os.path.join(update_data_dir(), name)
-        if os.path.exists(up):
-            return up
+        d = update_data_dir()
+        if d:
+            up = os.path.join(d, name)
+            if os.path.exists(up):
+                return up
     except Exception:
         pass
     up = os.path.join(user_data_dir(), name)
@@ -749,6 +840,8 @@ def reload_nations():
 
 # ---- 3.3 启动即加载（必须在界面构建之前执行） ----
 # V2.9：启动即初始化运行时数据目录（程序目录 temp\data），顺带清理上次异常退出的残留
+# V3.2.0：先恢复上次选择的保存文件夹，再初始化运行时目录 / 更新数据目录
+init_save_root()
 init_runtime_dir()
 
 reload_regions()
@@ -1403,7 +1496,7 @@ def do_update(notify=None):
 
     target = update_data_dir()
     if not target:
-        return [], ["更新数据目录不可写（已回落内置数据）"]
+        return [], ["未指定保存文件夹（更新数据需先选择保存位置）"]
 
     # 1) 行政区划：国家民政部官网
     say("正在下载国家民政部行政区划代码…")
@@ -1652,8 +1745,9 @@ def card_title(parent, title, note):
     th = tf.metrics("linespace")
     Label(parent, text=title, font=(F_UI, FS(10), "bold"), bg=CARD, fg=TXT
           ).place(x=sp(16), y=sp(7))
-    Label(parent, text=note, font=(F_UI, FS(8)), bg=CARD, fg=SUB
-          ).place(x=sp(16) + tw + sp(10), y=sp(7) + int(th / 2), anchor="w")
+    note_lbl = Label(parent, text=note, font=(F_UI, FS(8)), bg=CARD, fg=SUB)
+    note_lbl.place(x=sp(16) + tw + sp(10), y=sp(7) + int(th / 2), anchor="w")
+    return note_lbl
 
 
 # ---- V3.1.9 字段说明浮动展示 ----
@@ -2258,7 +2352,15 @@ def generate_id_photo(avatar_path=None, auto_cut=True, tolerance=60,
         if f.get(_k):
             _ID_PHOTO_CUSTOM[_k] = f[_k]
 
-    out_dir = os.path.join(program_dir(), "output")
+    # V3.2.0：证件照改为输出到用户指定保存文件夹下的 photos；
+    # 未指定保存文件夹时先提示用户选择，取消则本次不生成。
+    out_dir = photo_save_dir()
+    if not out_dir:
+        ensure_save_dir(window, "生成的证件照")
+        out_dir = photo_save_dir()
+    if not out_dir:
+        messagebox.showinfo("已取消", "未选择保存文件夹，本次未生成证件照。")
+        return
     try:
         saved, info = idphoto.save_card_images(
             card, out_dir, avatar_path=avatar_path, auto_cut=auto_cut,
@@ -2293,6 +2395,88 @@ def _open_path(path):
             subprocess.Popen(["open", path])
         else:
             subprocess.Popen(["xdg-open", path])
+    except Exception:
+        pass
+
+
+# ---- D. 保存文件夹选择与提示（更新数据 / 证件照共用入口） ----
+
+
+def _short_path(path, limit=34):
+    """路径过长时只保留末段并加省略号，用于卡片说明行"""
+    p = path or ""
+    if len(p) <= limit:
+        return p
+    tail = os.path.basename(p.rstrip("\\/")) or p
+    return "…\\" + tail
+
+
+def _photo_note_text():
+    """身份证卡说明行：显示证件照实际输出目录"""
+    d = save_root()
+    if not d:
+        return "18 位 · GB 11643-1999 · 证件照彩色 + 黑白 → 未指定保存位置"
+    return "18 位 · GB 11643-1999 · 证件照彩色 + 黑白 → %s" % _short_path(
+        os.path.join(d, SAVE_SUBPHOTO), limit=18)
+
+
+def ask_save_dir(parent=None):
+    """弹出文件夹选择框；选中并持久化成功返回路径，取消返回空串"""
+    from tkinter import filedialog
+    init = save_root() or os.path.join(os.path.expanduser("~"), "Documents")
+    if not os.path.isdir(init):
+        init = os.path.expanduser("~")
+    kw = {"title": "选择保存文件夹（更新数据与证件照）", "initialdir": init}
+    if parent is not None:
+        kw["parent"] = parent
+    try:
+        p = filedialog.askdirectory(**kw)
+    except Exception as e:
+        messagebox.showwarning("打开文件夹选择框失败", "%s" % e, parent=parent)
+        return ""
+    if not p:
+        return ""
+    ok, msg = set_save_root(p)
+    if not ok:
+        messagebox.showwarning("保存位置不可用", "已取消：%s" % msg, parent=parent)
+        return ""
+    refresh_save_note()
+    return save_root()
+
+
+def ensure_save_dir(parent=None, purpose="更新数据"):
+    """确保已有保存文件夹；未指定时提示用户选择，用户取消则返回空串"""
+    if save_root():
+        return save_root()
+    messagebox.showinfo(
+        "请先选择保存文件夹",
+        "%s会保存到你指定的文件夹：\n"
+        "  更新数据 → <文件夹>\\data\n"
+        "  证件照   → <文件夹>\\photos\n\n"
+        "请在接下来的对话框中选择文件夹（取消则不执行）。" % purpose,
+        parent=parent)
+    return ask_save_dir(parent)
+
+
+def choose_save_dir():
+    """主界面「保存位置」按钮：主动选择 / 更换保存文件夹"""
+    p = ask_save_dir(window)
+    if not p:
+        return ""
+    messagebox.showinfo(
+        "保存位置已设置",
+        "保存文件夹：%s\n\n更新数据：%s\n证件照：%s"
+        % (p, os.path.join(p, SAVE_SUBDATA), os.path.join(p, SAVE_SUBPHOTO)),
+        parent=window)
+    return p
+
+
+def refresh_save_note():
+    """刷新身份证卡说明行（保存文件夹变化后调用）"""
+    lbl = globals().get("photo_note_lbl")
+    try:
+        if lbl is not None:
+            lbl.configure(text=_photo_note_text())
     except Exception:
         pass
 
@@ -3000,9 +3184,11 @@ def bundled_date(name):
 def runtime_file(name):
     """运行时（联网更新后）的数据文件路径，未更新过则为空串"""
     try:
-        p = os.path.join(update_data_dir(), name)
-        if os.path.exists(p):
-            return p
+        d = update_data_dir()
+        if d:
+            p = os.path.join(d, name)
+            if os.path.exists(p):
+                return p
     except Exception:
         pass
     try:
@@ -3294,9 +3480,18 @@ def data_manager():
                        None, _bx, 356, 100, 34)
     rst_btn = flat_btn(win, "恢复内置数据", None, _bx + 108, 356, 120, 34,
                        bg=HDR_BTN, hover=HDR_BTN_H)
-    dir_btn = flat_btn(win, "打开数据目录",
-                       lambda: os.startfile(update_data_dir())
-                       if os.path.isdir(update_data_dir()) else None,
+    def _open_data_dir():
+        """打开更新数据目录；未指定保存文件夹时先提示用户选择"""
+        d = update_data_dir()
+        if not d:
+            if not ensure_save_dir(win, "联网更新的数据"):
+                set_status("未选择保存文件夹，暂无更新数据目录。", "#B9770E")
+                return
+            d = update_data_dir()
+        if d and os.path.isdir(d):
+            os.startfile(d)
+
+    dir_btn = flat_btn(win, "打开数据目录", _open_data_dir,
                        _bx + 236, 356, 120, 34, bg=HDR_BTN, hover=HDR_BTN_H)
     close_btn = flat_btn(win, "关 闭", win.destroy, _bx + 364, 356, 96, 34,
                          bg="#8A9AAB", hover="#768697")
@@ -3305,6 +3500,10 @@ def data_manager():
     relayout_offline()
 
     def do_update_click():
+        # V3.2.0：更新数据写入用户指定保存文件夹，未指定时先提示选择
+        if not save_root() and not ensure_save_dir(win, "联网更新的数据"):
+            set_status("未选择保存文件夹：本次未更新，继续使用程序内置数据。", "#B9770E")
+            return
         try:
             upd_btn.unbind("<Button-1>")
             upd_btn.configure(bg="#B9C6D6")
@@ -3478,6 +3677,16 @@ def about_text():
 银行卡号这六类“格式合法”的随机号码，用于软件测试、系统联调、数据脱敏演示。
 所有号码均为随机虚构，不代表任何真实主体或真实账户。
 
+【V3.2.0 更新】
+1. 保存位置由用户指定：联网更新的四类数据与生成的证件照统一写入右上「保存位置」
+   所选文件夹——数据 → <所选文件夹>\data，证件照 → <所选文件夹>\photos；未指定
+   保存文件夹时，点「立即更新」或「生成图片」会先提示选择位置，取消则不执行，且
+   不再向 %LOCALAPPDATA% 或程序目录隐式写入；选择结果记在
+   %LOCALAPPDATA%\ZhengJianHaoGenerator\config.json，下次启动沿用，可随时点
+   「保存位置」更换；
+2. 版本号规则改为满 9 进 1：主版本.次版本.修订号任一位超过 9 即向高位进位
+   （3.1.9 → 3.2.0，3.9.9 → 4.0.0），本版由 3.1.12 进位为 3.2.0。
+
 【联网更新 + 内置离线双模】
 四类数据（行政区划 / 银行卡 BIN / 手机号段 / 民族代码表）随程序内置，断网即可
 生成全部六类号码；联网更新为可选增强。本版内置基线：
@@ -3489,8 +3698,8 @@ def about_text():
      内置版本 {pd}，来源 https://github.com/ALI1416/phone2region ；
    · 民族代码表：官方 + 辅助（GB/T 3304-1991 官方标准，明细由辅助源转载），
      {nation_n} 个民族，内置版本 {nd}，标准页 {OPENSTD_GB3304} 。
-加载优先级：本机联网更新数据 > 程序内置数据。联网更新的文件写入
-%LOCALAPPDATA%\\ZhengJianHaoGenerator\\data，退出程序不清除，下次启动优先使用；
+加载优先级：本机联网更新数据 > 程序内置数据。联网更新的文件写入主界面右上
+「保存位置」所选文件夹下的 data 子目录，退出程序不清除，下次启动优先使用；
 无网络、数据源不可达或更新失败时自动回落内置版本，不影响正常生成。数据更新窗口
 可点「恢复内置数据」一键回到内置版本；环境变量 ZJH_OFFLINE=0 强制允许联网、
 =1 强制离线，缺省为允许联网。
@@ -3672,7 +3881,7 @@ def about_text():
 【使用说明】
 1. 四类数据已随程序内置，断网即可用；顶部“数据更新”为可选联网增强，用于刷新
    数据新鲜度，更新结果显示各类数据来源性质、名称、来源链接与版本日期；更新结果写入
-   %LOCALAPPDATA%\ZhengJianHaoGenerator\data 并持久保存（下次启动优先使用），
+   右上「保存位置」所选文件夹下的 data 子目录并持久保存（下次启动优先使用），
    下载完成后立即生效；无网络或更新失败自动回落内置数据，也可一键“恢复内置数据”；
 2. 银行卡“银行”框可直接输入：输入即过滤候选，回车选中首个匹配项，点击下拉
    箭头或候选行也可选择；“随机”表示不限银行；
@@ -3872,7 +4081,7 @@ EditText1 = out_box(cardBiz, 116, 160, 272, 32, right=488)
 card3 = make_card("L", 84, 552)
 # 全卡统一栅格：标签列 x=16（槽宽 LB）、控件列 x=80 / 256 / 432（宽 148，末列可加宽到 618）。
 LB = 56
-card_title(card3, "身份证", "18 位 · GB 11643-1999 · 证件照彩色 + 黑白 → output\\")
+photo_note_lbl = card_title(card3, "身份证", _photo_note_text())
 
 # V3.1.8：本卡输入框统一为手机号区域同款外观 —— 浅蓝底 BOX_BG + 1px 细边 BOX_BD，
 # 不再使用白底 + groove 立体边框；各区域输入 / 输出框底色至此完全一致。
@@ -4139,12 +4348,16 @@ flat_btn(cardBank, "生 成", lambda: _gen(EditText5, printtext6), 498, 104, BTN
 
 # ---- 9.7 标题栏按钮 ----
 # 蓝框高度 sp(80)，蓝框垂直中线 y = sp(40)；按钮高 sp(28)，故按钮 y = sp(40 - 14) = sp(26)，
-# 三个按钮因此在蓝框内上下垂直居中（靠右排布，与左侧标题 / 副标题互不重叠）
-flat_btn(hdr, "数据更新", data_manager, 1092, 26, 78, 28,
+# 各按钮因此在蓝框内上下垂直居中（靠右排布，与左侧标题 / 副标题互不重叠）
+# V3.2.0：新增「保存位置」，用于主动选择更新数据与证件照的保存文件夹；
+# 右端仍收在 sp(1292) 以内，与副标题（右缘约 sp(250)）互不重叠。
+flat_btn(hdr, "保存位置", choose_save_dir, 990, 26, 88, 28,
          bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
-flat_btn(hdr, "关 于", about1, 1176, 26, 56, 28,
+flat_btn(hdr, "数据更新", data_manager, 1086, 26, 78, 28,
          bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
-flat_btn(hdr, "重 置", reset_all, 1238, 26, 56, 28,
+flat_btn(hdr, "关 于", about1, 1172, 26, 56, 28,
+         bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
+flat_btn(hdr, "重 置", reset_all, 1236, 26, 56, 28,
          bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
 
 
