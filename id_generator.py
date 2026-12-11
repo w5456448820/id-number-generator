@@ -88,7 +88,7 @@ from tkinter import font as tkfont
 # 程序内所有可见版本号一律引用这两个常量，禁止再写裸字符串，避免出现
 # 「界面 V3.1、构建产物 3.1.1、源码注释 V3.1.5」这类多轨并存。
 # -----------------------------------------------------------------------------
-APP_VERSION = "3.1.7"                # 语义版本号：exe / spec / README / 关于窗口
+APP_VERSION = "3.1.9"                # 语义版本号：exe / spec / README / 关于窗口
 APP_VERSION_TAG = "V" + APP_VERSION  # 界面显示用（带 V 前缀）
 
 
@@ -179,6 +179,17 @@ PHONE_LIMIT = 40
 ISP_MAP = {"移动": "移动", "联通": "联通", "电信": "电信", "广电": "广电",
            "移动虚拟": "虚拟", "联通虚拟": "虚拟", "电信虚拟": "虚拟"}
 
+# ---- 1.7.1 民族数据（GB/T 3304-1991 全部 56 个民族，身份证件面用简称） ----
+# 证件面上的民族一律书写简称（「汉」「蒙古」「回」…），与二代身份证实际排版一致，
+# 不写「汉族」「蒙古族」。
+NATIONS = ["汉", "蒙古", "回", "藏", "维吾尔", "苗", "彝", "壮", "布依", "朝鲜",
+           "满", "侗", "瑶", "白", "土家", "哈尼", "哈萨克", "傣", "黎", "傈僳",
+           "佤", "畲", "高山", "拉祜", "水", "东乡", "纳西", "景颇", "柯尔克孜",
+           "土", "达斡尔", "仫佬", "羌", "布朗", "撒拉", "毛南", "仡佬", "锡伯",
+           "阿昌", "普米", "塔吉克", "怒", "乌孜别克", "俄罗斯", "鄂温克", "德昂",
+           "保安", "裕固", "京", "塔塔尔", "独龙", "鄂伦春", "赫哲", "门巴",
+           "珞巴", "基诺"]
+
 
 # ---- 1.8 第三方数据下载地址（非官方） ----
 # 第三方数据下载：GitHub raw 直连失败时依次尝试公共镜像
@@ -207,6 +218,8 @@ OFFLINE_NOTE = ("内置离线数据：三类数据随程序内置，断网即可
 BG        = "#EEF2F8"    # 窗口底色
 CARD      = "#FFFFFF"    # 卡片底色
 CARD_BD   = "#D8E0EC"    # 卡片描边
+BOX_BG    = "#F7FAFD"    # 输入框 / 输出框统一底色（与手机号区域同款）
+BOX_BD    = CARD_BD      # 输入框 / 输出框统一描边
 SHADOW    = "#DFE6F1"    # 卡片投影
 PRIMARY   = "#2F6FD0"    # 主色
 PRIMARY_D = "#2559A8"    # 主色悬停
@@ -1436,11 +1449,141 @@ def make_card(col, y, h, accent=PRIMARY):
 
 
 def card_title(parent, title, note):
-    """卡片标题行：标题 + 右侧说明（说明固定右移，避免与标题重叠）"""
+    """卡片标题行：标题 + 紧贴其后的区域说明（靠左相邻）。
+
+    V3.1.9：说明由「右对齐到 sp(618)」改为紧跟标题排布 —— 标题左内边 sp(16)，
+    说明起点 = 标题左缘 + 标题实测宽度 + sp(10)，anchor="w"、y 取标题中线，
+    两者基线与视觉中线严格一致；说明不再占用卡片右侧空间。"""
+    tf = tkfont.Font(family=F_UI, size=FS(10), weight="bold")
+    tw = tf.measure(title)
+    th = tf.metrics("linespace")
     Label(parent, text=title, font=(F_UI, FS(10), "bold"), bg=CARD, fg=TXT
           ).place(x=sp(16), y=sp(7))
-    Label(parent, text=note, font=(F_UI, FS(7)), bg=CARD, fg=SUB
-          ).place(x=sp(116), y=sp(10))
+    Label(parent, text=note, font=(F_UI, FS(8)), bg=CARD, fg=SUB
+          ).place(x=sp(16) + tw + sp(10), y=sp(7) + int(th / 2), anchor="w")
+
+
+# ---- V3.1.9 字段说明浮动展示 ----
+# 原来的字段说明是卡片内的常驻小字（占一行高度，会挤压输入输出行）；
+# 改为「悬停浮出」的浮层：鼠标移入字段名或对应输入 / 输出框时，在控件下方浮出说明，
+# 移出即收起。浮层是独立 Toplevel，不参与 place 布局，也不进 LAYOUT_SNAP，
+# 因此对输入输出框的位置、尺寸、底色与对齐零影响。
+TIP_POP = {"top": None, "lbl": None, "owner": None}
+
+
+def _tip_popup():
+    """懒创建全局唯一的浮层说明窗口（只创建一个，反复复用）"""
+    top = TIP_POP.get("top")
+    try:
+        if top is not None and top.winfo_exists():
+            return top, TIP_POP["lbl"]
+    except Exception:
+        pass
+    top = Toplevel(window)
+    top.withdraw()
+    top.overrideredirect(True)
+    try:
+        top.attributes("-topmost", True)
+    except Exception:
+        pass
+    lbl = Label(top, text="", font=(F_UI, FS(8)), bg="#FFFFFF", fg=SUB,
+                bd=0, padx=sp(8), pady=sp(4), justify="left", anchor="w",
+                highlightthickness=1, highlightbackground=CARD_BD,
+                wraplength=sp(360))
+    lbl.pack()
+    TIP_POP["top"], TIP_POP["lbl"] = top, lbl
+    return top, lbl
+
+
+def bind_tip(widget, text, fg=None, wrap=None, press_show=False, prefer_up=False):
+    """给字段名 / 表单控件 / 长文本条绑定浮动说明。
+
+    text 可为字符串或 StringVar（随内容实时刷新，如银行匹配提示、地址码提示）；
+    fg 可为颜色字符串或返回颜色的函数（如成功 / 失败变色）；
+    wrap 为浮层换行宽度（逻辑像素），长文本（如底部声明）传入较大值时按该宽度折行；
+    press_show=True 时鼠标按下 / 拖选也浮出（底部声明用），默认按下即收起（输入框点选时让位）；
+    prefer_up=True 时优先浮在控件上方（贴在窗口底部的声明条用，避免浮层掉出窗口外）。
+    """
+    def _pointer_inside():
+        """指针当前是否仍在该控件（含 ttk 内部子控件）上。"""
+        try:
+            px, py = window.winfo_pointerxy()
+            w = window.winfo_containing(px, py)
+            return w is not None and str(w).startswith(str(widget))
+        except Exception:
+            return False
+
+    def _show(_e=None):
+        try:
+            val = text.get() if hasattr(text, "get") else str(text)
+        except Exception:
+            val = ""
+        if not val:
+            return
+        top, lbl = _tip_popup()
+        try:
+            col = fg() if callable(fg) else fg
+        except Exception:
+            col = None
+        lbl.configure(text=val, fg=(col or SUB),
+                      wraplength=sp(wrap) if wrap else sp(360))
+        top.update_idletasks()
+        w, h = top.winfo_reqwidth(), top.winfo_reqheight()
+        # 长文本浮层宽度不超过窗口客户区，避免贴边被裁
+        maxw = max(sp(200), window.winfo_width() - sp(24))
+        if w > maxw:
+            w = maxw
+        x = widget.winfo_rootx()
+        y = widget.winfo_rooty() + widget.winfo_height() + sp(4)
+        sw, sh = window.winfo_screenwidth(), window.winfo_screenheight()
+        if prefer_up:
+            # 贴底的声明条：默认浮在控件上方，保证浮层完整落在窗口内
+            y = max(sp(8), widget.winfo_rooty() - h - sp(6))
+        if x + w > sw - sp(8):
+            x = max(sp(8), sw - sp(8) - w)
+        if y + h > sh - sp(8):
+            y = max(sp(8), widget.winfo_rooty() - h - sp(4))
+        top.geometry("+%d+%d" % (x, y))
+        top.deiconify()
+        TIP_POP["owner"] = widget
+
+    def _hide(_e=None):
+        # 指针从一个控件直接跳到另一控件时，Leave 可能晚于新控件的 Enter 到达；
+        # 只有“当前浮层归属的就是本控件”才允许隐藏，避免把新控件的浮层误关。
+        if TIP_POP.get("owner") is not widget:
+            return
+        if _pointer_inside():
+            return
+        top = TIP_POP.get("top")
+        try:
+            if top is not None and top.winfo_exists():
+                top.withdraw()
+        except Exception:
+            pass
+
+    try:
+        widget.bind("<Enter>", _show, add="+")
+    except Exception:
+        pass
+    if press_show:
+        # 按下 / 按住拖动（等于“鼠标选中”这段长文本）都保持浮层可见，
+        # 松开不主动收起，指针移出控件时再隐藏，避免读到一半闪烁。
+        for seq in ("<ButtonPress-1>", "<B1-Motion>", "<ButtonRelease-1>"):
+            try:
+                widget.bind(seq, _show, add="+")
+            except Exception:
+                pass
+    else:
+        try:
+            widget.bind("<ButtonPress>", _hide, add="+")
+        except Exception:
+            pass
+    try:
+        widget.bind("<Leave>", _hide, add="+")
+    except Exception:
+        pass
+
+    return widget
 
 
 # V2.9.4：记录所有「两端分散对齐」标签组，窗口手动缩放时按新字号重算字距，
@@ -1488,8 +1631,8 @@ def out_box(parent, x, y, w, h, right=None):
     这样各卡片输出框右边缘在高 DPI 下也不受 sp() 逐项取整累积误差影响，
     可与同排「生 成」按钮保持完全一致的间距。
     """
-    box = Text(parent, font=(F_MONO, FS(9)), bg="#F7FAFD", fg=TXT, bd=0,
-               highlightthickness=1, highlightbackground=CARD_BD,
+    box = Text(parent, font=(F_MONO, FS(9)), bg=BOX_BG, fg=TXT, bd=0,
+               highlightthickness=1, highlightbackground=BOX_BD,
                highlightcolor=PRIMARY, wrap="none",
                padx=sp(6), pady=sp(4))
     w_px = sp(w) if right is None else (sp(right) - sp(x))
@@ -1506,22 +1649,44 @@ def make_combo(parent, var, values, x, y, w, h=28, readonly=True):
     return cb
 
 
-def _draw_hyphen_box(*_):
-    """重绘勾选框：纯黑边框 + 选中时纯黑粗勾"""
-    hyphen_box.delete("all")
-    hyphen_box.create_rectangle(1, 1, CHK_SIDE - 1, CHK_SIDE - 1,
-                               outline="#000000", width=CHK_LW, fill=CARD)
-    if hyphen_var.get():
-        hyphen_box.create_line(CHK_SIDE * 0.24, CHK_SIDE * 0.52,
-                               CHK_SIDE * 0.44, CHK_SIDE * 0.72,
-                               CHK_SIDE * 0.78, CHK_SIDE * 0.28,
-                               fill="#000000", width=CHK_LW + 1,
-                               capstyle="round", joinstyle="round")
+def _draw_check(cv, var, side, lw):
+    """重绘勾选框：纯黑边框 + 选中时纯黑粗勾（全部复选框共用同一画法）"""
+    cv.delete("all")
+    cv.create_rectangle(1, 1, side - 1, side - 1,
+                        outline="#000000", width=lw, fill=CARD)
+    if var.get():
+        cv.create_line(side * 0.24, side * 0.52,
+                       side * 0.44, side * 0.72,
+                       side * 0.78, side * 0.28,
+                       fill="#000000", width=lw + 1,
+                       capstyle="round", joinstyle="round")
 
 
-def _toggle_hyphen(*_):
-    """切换“带横线显示组织机构代码”复选框状态"""
-    hyphen_var.set(not hyphen_var.get())
+def _toggle_var(var):
+    """切换布尔 / 整数型复选框变量（0 与 1 互换，互不干扰）"""
+    var.set(0 if var.get() else 1)
+
+
+def make_check(parent, text, var, x, y, side=None, lw=None):
+    """复选框工厂：与「机构代码带横线」完全同款 —— 自绘纯黑方框（加大加粗）+ 加粗纯黑文字。
+
+    原生 Checkbutton 的指示器尺寸由字体高度决定、边框固定 1px，各档 DPI 下偏小偏细，
+    因此全界面复选框统一改用 Canvas 自绘本体，保证风格完全一致。"""
+    side = CHK_SIDE if side is None else side
+    lw = CHK_LW if lw is None else lw
+    grp = Frame(parent, bg=CARD)
+    grp.place(x=sp(x), y=sp(y))
+    cv = Canvas(grp, width=side, height=side, bg=CARD, bd=0,
+                highlightthickness=0, cursor="hand2")
+    cv.pack(side="left")
+    lbl = Label(grp, text=text, font=(F_UI, FS(8), "bold"), bg=CARD, fg="#000000",
+                bd=0, padx=0, pady=0, cursor="hand2", anchor="w")
+    lbl.pack(side="left", padx=(sp(4), 0))
+    cv.bind("<Button-1>", lambda e: _toggle_var(var))
+    lbl.bind("<Button-1>", lambda e: _toggle_var(var))
+    var.trace_add("write", lambda *_: _draw_check(cv, var, side, lw))
+    _draw_check(cv, var, side, lw)
+    return grp, cv, lbl
 
 
 # ---- 6.5 外部链接 ----
@@ -2431,22 +2596,78 @@ def reset_all():
     refresh_area()
 
 
-# ---- 7.10 底部合规声明滚动 ----
+# ---- 7.10 底部合规声明（能整段展示就整段展示，否则首尾相接循环滚动） ----
+
+
+def _tip_text_width():
+    """声明文案在当前字号下的像素宽度（用于自动判读是否放得下）"""
+    try:
+        f = tkfont.Font(font=TIP_FONT)
+        return f.measure(TIP_TEXT)
+    except Exception:
+        return 0
+
+
+def tip_layout(cw=None):
+    """按画布当前宽度重建声明文字（窗口缩放后同样重新判读）。
+
+    - 放得下：单份文案水平居中静态展示，不起滚动定时器，也不会有任何空白；
+    - 放不下：预置 ceil(画布宽 / 单份周期)+2 份文案首尾相接排布并循环滚动，
+      任意时刻画面都被文字铺满，不会出现「滚完一段后空一大片」的情况。
+    """
+    for it in TIP_ITEMS:
+        try:
+            tip_canvas.delete(it)
+        except Exception:
+            pass
+    del TIP_ITEMS[:]
+    if cw is None or cw <= 1:
+        cw = tip_canvas.winfo_width()
+    if cw <= 1:
+        cw = WW
+    tw = _tip_text_width()
+    if tw and tw <= cw - sp(24):
+        TIP_MODE[0] = "static"
+        TIP_ITEMS.append(tip_canvas.create_text(
+            cw // 2, TIP_CY[0], text=TIP_TEXT, anchor="center",
+            font=TIP_FONT, fill=DANGER))
+        return
+    TIP_MODE[0] = "scroll"
+    gap = sp(18)                            # 相邻两份文案之间的空隙（够区分句界即可）
+    TIP_GAP[0] = gap
+    period = tw + gap
+    n = int(cw // period) + 2
+    for i in range(n):
+        TIP_ITEMS.append(tip_canvas.create_text(
+            i * period, TIP_CY[0], text=TIP_TEXT, anchor="w",
+            font=TIP_FONT, fill=DANGER))
+    _tip_ensure_job()
+
+
+def _tip_ensure_job():
+    """仅在滚动模式下维持定时器，静态展示时不再占用 after 队列"""
+    if TIP_JOB[0] is None:
+        TIP_JOB[0] = window.after(30, tip_scroll)
 
 
 def tip_scroll():
-    """底部合规声明滚动动画，鼠标悬停时暂停"""
-    if not tip_paused[0]:
-        try:
-            tip_canvas.move(tip_item, -1, 0)
-            bbox = tip_canvas.bbox(tip_item)
-            if bbox and bbox[2] < 0:
-                # V2.9.4：回到右边缘时取当前画布宽度与当前文字中线，
-                # 窗口手动缩放后仍从可视区右侧重新滚入，不跑到窗口外
-                tip_canvas.coords(tip_item, tip_canvas.winfo_width(), TIP_CY[0])
-        except Exception:
-            pass
-    window.after(30, tip_scroll)
+    """声明滚动动画（首尾相接循环），鼠标悬停时暂停"""
+    TIP_JOB[0] = None
+    if TIP_MODE[0] != "scroll" or not TIP_ITEMS:
+        return
+    try:
+        if not tip_paused[0]:
+            period = _tip_text_width() + TIP_GAP[0]
+            for it in TIP_ITEMS:
+                tip_canvas.move(it, -1, 0)
+            # 整份文案完全越出左边界后，接到整串最右端重新入场 → 永久无缝
+            for it in list(TIP_ITEMS):
+                bb = tip_canvas.bbox(it)
+                if bb and bb[2] < 0:
+                    tip_canvas.move(it, period * len(TIP_ITEMS), 0)
+    except Exception:
+        pass
+    _tip_ensure_job()
 
 
 # =============================================================================
@@ -3144,14 +3365,30 @@ hdr = Frame(window, bg=PRIMARY)
 hdr.place(x=0, y=0, width=WW, height=sp(80))
 Label(hdr, text="证件号生成器", font=(F_UI, FS(15), "bold"),
       bg=PRIMARY, fg="#FFFFFF").place(x=sp(20), y=sp(12))
+# V3.1.7 排版精修：版本号与标题「基线对齐」（标题基线 = 12*S + ascent42 = 66px，
+# 版本 ascent25 → y = 41-25/…取 sp(20)=40px，基线 65px，差 1px）；左缘右移至 sp(156)，
+# 与标题右缘（约 sp(140)）留出 sp(16) 呼吸位，不再贴着标题下沉。
 Label(hdr, text=APP_VERSION_TAG, font=(F_UI, FS(9), "bold"),
-      bg=PRIMARY, fg="#9FC3F0").place(x=sp(150), y=sp(25))
+      bg=PRIMARY, fg="#9FC3F0").place(x=sp(156), y=sp(20))
+# 副标题：左缘与标题同一条竖线 sp(20)（原 sp(22) 差 4px 物理像素，看似未对齐），
+# y 由 sp(49) 下移到 sp(52)，使蓝条上下留白 24px / 28px 基本均衡。
 Label(hdr, text="信用代码 · 营业执照 · 身份证 · 手机号 · 银行卡",
-      font=(F_UI, FS(8)), bg=PRIMARY, fg="#C9DDF7").place(x=sp(22), y=sp(49))
+      font=(F_UI, FS(8)), bg=PRIMARY, fg="#C9DDF7").place(x=sp(20), y=sp(52))
 
 # ---- 9.2 企业类号码卡片（地区 + 三类号码） ----
 cardBiz = make_card("R", 84, 200)
 card_title(cardBiz, "企业类号码", "三类号码共用下方地区")
+
+# ---- V3.1.9 全界面表单栅格（卡片内统一，跨卡片一致） ----
+# 所有输入框 / 下拉框 / 输出框一律左缘 sp(116)、右缘 sp(488)：
+#   · 左侧 sp(16)~sp(104) 为字段名列（长字段名首尾分散到 sp(104) 后仍留 12px 呼吸位）；
+#   · 右侧 sp(498)~sp(618) 为动作带（「生 成」等按钮与「省/市/区、年/月/日」单位字都在此带内）。
+# 这样每张卡的框体左右边缘逐像素对齐，跨卡片的按钮右缘也统一收口在 sp(618)。
+GRID_L, GRID_R = 116, 488                 # 框体左右边缘
+GRID_ACT = 498                            # 动作带左缘（按钮 / 单位字），宽 sp(120) 至 sp(618)
+GRID_G3 = ((116, 110), (247, 110), (378, 110))   # 三列：末列右缘正好 sp(488)
+GRID_G2 = ((116, 178), (320, 168))               # 两列：首列 sp(116)~sp(294)、次列 sp(320)~sp(488)
+GRID_W1 = 372                             # 单列整行：sp(116)~sp(488)
 
 hyphen_var = BooleanVar(value=True)
 # 「机构代码带横线」：勾选框本体加大、边框加粗、纯黑；文字保持加粗纯黑。
@@ -3172,10 +3409,11 @@ hyphen_chk = Label(hyphen_grp, text="机构代码带横线",
                    font=(F_UI, FS(8), "bold"), bg=CARD, fg="#000000",
                    bd=0, padx=0, pady=0, cursor="hand2", anchor="w")
 hyphen_chk.pack(side="left", padx=(sp(4), 0))
-hyphen_box.bind("<Button-1>", _toggle_hyphen)
-hyphen_chk.bind("<Button-1>", _toggle_hyphen)
-hyphen_var.trace_add("write", _draw_hyphen_box)
-_draw_hyphen_box()
+hyphen_box.bind("<Button-1>", lambda e: _toggle_var(hyphen_var))
+hyphen_chk.bind("<Button-1>", lambda e: _toggle_var(hyphen_var))
+hyphen_var.trace_add("write",
+                     lambda *_: _draw_check(hyphen_box, hyphen_var, CHK_SIDE, CHK_LW))
+_draw_check(hyphen_box, hyphen_var, CHK_SIDE, CHK_LW)
 
 bprov_var = StringVar(value=RANDOM_TEXT)
 bcity_var = StringVar(value=RANDOM_TEXT)
@@ -3183,17 +3421,22 @@ bdist_var = StringVar(value=RANDOM_TEXT)
 
 # V2.9.2：企业卡地区行与身份证卡地区行采用同一列网格——标签列 x=sp(16)、
 # 控件列 x=sp(80)/sp(256)/sp(432)、列宽统一 sp(148)，单位字紧跟各自框右侧（V3.1.6 加宽）
-spread_label(cardBiz, "地区", 16, 47, 52, size=9)
+# V3.1.9：企业卡地区行改用全界面栅格 GRID_G3（sp(116) / sp(247) / sp(378)，列宽 sp(110)），
+# 单位字紧跟各自框右侧并全部落在动作带之前，框体左右边缘与下方输出框、右侧其它卡片完全一致。
+spread_label(cardBiz, "地区", 16, 46, 52, size=9)
 bprov_box = make_combo(cardBiz, bprov_var,
-                       [RANDOM_TEXT] + [name for _, name, _ in PROVINCES], 80, 32, 148)
+                       [RANDOM_TEXT] + [name for _, name, _ in PROVINCES],
+                       GRID_G3[0][0], 32, GRID_G3[0][1])
 Label(cardBiz, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(232), y=sp(47), anchor="w")
-bcity_box = make_combo(cardBiz, bcity_var, [RANDOM_TEXT], 256, 32, 148)
+      ).place(x=sp(GRID_G3[0][0] + GRID_G3[0][1] + 4), y=sp(47), anchor="w")
+bcity_box = make_combo(cardBiz, bcity_var, [RANDOM_TEXT],
+                       GRID_G3[1][0], 32, GRID_G3[1][1])
 Label(cardBiz, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(408), y=sp(47), anchor="w")
-bdist_box = make_combo(cardBiz, bdist_var, [RANDOM_TEXT], 432, 32, 148)
+      ).place(x=sp(GRID_G3[1][0] + GRID_G3[1][1] + 4), y=sp(47), anchor="w")
+bdist_box = make_combo(cardBiz, bdist_var, [RANDOM_TEXT],
+                       GRID_G3[2][0], 32, GRID_G3[2][1])
 Label(cardBiz, text="区", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(584), y=sp(47), anchor="w")
+      ).place(x=sp(GRID_G3[2][0] + GRID_G3[2][1] + 4), y=sp(47), anchor="w")
 
 Frame(cardBiz, bg=CARD_BD).place(x=sp(16), y=sp(70), width=sp(CARD_W - 60), height=1)
 
@@ -3209,120 +3452,168 @@ spread_label(cardBiz, "组织机构代码", 16, 176, 88, size=8)
 EditText1 = out_box(cardBiz, 116, 160, 272, 32, right=488)
 
 
-# ---- 9.3 身份证号码卡片（地区 + 出生日期 + 性别 → 号码输出） ----
-# V3.1.5：原独立的「身份证照片」卡取消，其输入项全部并入本卡下半区，
-# 卡片高度 212 -> 472，同一张卡内上为号码三要素、下为证件照字段。
+# ---- 9.3 身份证号码卡片（姓名 / 地区 / 出生日期 / 性别 + 民族 / 住址 / 签发机关 → 号码输出） ----
+# V3.1.5：原独立的「身份证照片」卡取消，其输入项全部并入本卡下半区。
+# V3.1.8：字段顺序重排 —— 姓名 / 住址 / 民族 / 签发机关 / 有效期限全部上移到
+# 「身份证号码」结果行之前，证件照分区只保留头像、自动抠图与容差；
+# 姓名单行独占一行置于「地区」之上，性别与民族同行，民族改为下拉
+# （取值 GB/T 3304-1991 全部 56 个民族的证件面简称）。
 card3 = make_card("L", 84, 552)
-# 卡片小标题只作分区标识，不占用三列网格；字段名统一进标签列
+# 全卡统一栅格：标签列 x=16（槽宽 LB）、控件列 x=80 / 256 / 432（宽 148，末列可加宽到 618）。
+LB = 56
 card_title(card3, "身份证", "18 位 · GB 11643-1999 · 证件照彩色 + 黑白 → output\\")
 
+# V3.1.8：本卡输入框统一为手机号区域同款外观 —— 浅蓝底 BOX_BG + 1px 细边 BOX_BD，
+# 不再使用白底 + groove 立体边框；各区域输入 / 输出框底色至此完全一致。
+BOX_H = 30          # 本卡输入控件统一高度
+# V3.1.8：全界面卡片内按钮统一规格（宽 120 / 高 32 / 字号 FS(8)），
+# 「生 成」「选择图片…」「默认」「默认头像直接生成」「生成图片」全部同尺寸。
+BTN_W = 120
+BTN_H = 32
+BTN_FONT = (F_UI, FS(8))
 
-def _photo_entry(parent, var, x, y, w, h=26, mono=False):
-    """证件照区域的输入框：白底细边，与弹窗版 _field 同款外观。"""
+
+def _card_entry(parent, var, x, y, w, h=None, mono=False):
+    """本卡输入框：与手机号区域输出框同底色、同描边（浅蓝底 + 1px 细边）。"""
     e = Entry(parent, textvariable=var,
               font=((F_MONO if mono else F_UI), FS(9)),
-              bg="#FFFFFF", fg=TXT, relief="groove", bd=1)
-    e.place(x=sp(x), y=sp(y), width=sp(w), height=sp(h))
+              bg=BOX_BG, fg=TXT, relief="flat", bd=0,
+              highlightthickness=1, highlightbackground=BOX_BD,
+              highlightcolor=PRIMARY, insertbackground=TXT)
+    e.place(x=sp(x), y=sp(y), width=sp(w), height=sp(h or BOX_H))
     return e
-# V2.9.2：本卡统一为「输入在上、输出在下」—— 地区 / 出生日期 / 性别三行输入在上，
-# 身份证号码结果行置于末行（y=sp(152)），与其余卡片保持同一字段顺序。
-# 三列网格：标签列 x=sp(16)、输入框列 x=sp(116) 右边缘 sp(488)、按钮列 x=sp(498) 宽 sp(120)
+
+
+# 行 1：姓名（单行、整行占满，位于「地区」之上）—— V3.1.9 起采用全界面栅格 GRID_W1（sp(116)~sp(488)）
+photo_name_var = StringVar(value=_ID_PHOTO_CUSTOM.get("name", "张　三"))
+spread_label(card3, "姓名", 16, 47, LB, size=9)
+_card_entry(card3, photo_name_var, GRID_L, 32, GRID_W1)
+
+# 行 2：地区（省 / 市 / 区 三列网格）—— 列坐标统一取 GRID_G3，末列右缘 sp(488)
 prov_var = StringVar(value=RANDOM_TEXT)
 city_var = StringVar(value=RANDOM_TEXT)
 dist_var = StringVar(value=RANDOM_TEXT)
-# V2.9.1：身份证区改为「地区 / 出生日期 / 性别」三行，三行共用同一列网格：
-# 标签列 x=sp(16)；控件列 x=sp(80)/sp(256)/sp(432)，列宽统一 sp(148)，
-# 单位字（省 / 市 / 区、年 / 月 / 日）紧跟各自输入框右侧、末列单位字右缘收在 sp(482)。
-# 三行首列输入框左缘（sp(74)）、各列框坐标与末列输入框右缘（sp(458)）逐行对齐，
-# 形成「标签列 + 三列控件」的分散对齐版式；性别独立成行，输入框与首列严格同宽同坐标。
-spread_label(card3, "地区", 16, 46, 52, size=9)
+spread_label(card3, "地区", 16, 85, LB, size=9)
 prov_box = make_combo(card3, prov_var,
-                      [RANDOM_TEXT] + [name for _, name, _ in PROVINCES], 80, 32, 148)
+                      [RANDOM_TEXT] + [name for _, name, _ in PROVINCES],
+                      GRID_G3[0][0], 70, GRID_G3[0][1], h=BOX_H)
 Label(card3, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(232), y=sp(46), anchor="w")
-city_box = make_combo(card3, city_var, [RANDOM_TEXT], 256, 32, 148)
+      ).place(x=sp(GRID_G3[0][0] + GRID_G3[0][1] + 4), y=sp(85), anchor="w")
+city_box = make_combo(card3, city_var, [RANDOM_TEXT],
+                      GRID_G3[1][0], 70, GRID_G3[1][1], h=BOX_H)
 Label(card3, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(408), y=sp(46), anchor="w")
-dist_box = make_combo(card3, dist_var, [RANDOM_TEXT], 432, 32, 148)
+      ).place(x=sp(GRID_G3[1][0] + GRID_G3[1][1] + 4), y=sp(85), anchor="w")
+dist_box = make_combo(card3, dist_var, [RANDOM_TEXT],
+                      GRID_G3[2][0], 70, GRID_G3[2][1], h=BOX_H)
 Label(card3, text="区", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(584), y=sp(46), anchor="w")
+      ).place(x=sp(GRID_G3[2][0] + GRID_G3[2][1] + 4), y=sp(85), anchor="w")
 
-# 出生日期行：标签与控件列完全沿用地区行的列坐标（80 / 256 / 432，宽 sp(148)），
-# 年 / 月 / 日 单位字与地区行的省 / 市 / 区 逐列对齐；三个框均保留手输与整串日期拆分能力
-spread_label(card3, "出生日期", 16, 82, 52, size=9)
+# 行 3：出生日期（年 / 月 / 日，列坐标与地区行逐列对齐，可手输可下拉）
+spread_label(card3, "出生日期", 16, 123, LB, size=9)
 year_var = StringVar(value=RANDOM_TEXT)
 month_var = StringVar(value=RANDOM_TEXT)
 day_var = StringVar(value=RANDOM_TEXT)
 year_box = make_combo(card3, year_var,
                       [RANDOM_TEXT] + [str(y) for y in range(YEAR_MAX, YEAR_MIN - 1, -1)],
-                      80, 68, 148, readonly=False)
+                      GRID_G3[0][0], 108, GRID_G3[0][1], h=BOX_H, readonly=False)
 Label(card3, text="年", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(232), y=sp(82), anchor="w")
+      ).place(x=sp(GRID_G3[0][0] + GRID_G3[0][1] + 4), y=sp(123), anchor="w")
 month_box = make_combo(card3, month_var,
                        [RANDOM_TEXT] + ["%02d" % m for m in range(1, 13)],
-                       256, 68, 148, readonly=False)
+                       GRID_G3[1][0], 108, GRID_G3[1][1], h=BOX_H, readonly=False)
 Label(card3, text="月", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(408), y=sp(82), anchor="w")
+      ).place(x=sp(GRID_G3[1][0] + GRID_G3[1][1] + 4), y=sp(123), anchor="w")
 day_box = make_combo(card3, day_var,
                      [RANDOM_TEXT] + ["%02d" % d for d in range(1, 32)],
-                     432, 68, 148, readonly=False)
+                     GRID_G3[2][0], 108, GRID_G3[2][1], h=BOX_H, readonly=False)
 Label(card3, text="日", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(584), y=sp(82), anchor="w")
+      ).place(x=sp(GRID_G3[2][0] + GRID_G3[2][1] + 4), y=sp(123), anchor="w")
 
-# 性别行：单独一行，标签进标签列、输入框占首列（x=sp(80)、宽 sp(148)），
-# 与地区 / 出生日期两行首列输入框左缘、右缘逐像素对齐
-spread_label(card3, "性别", 16, 118, 52, size=9)
+# 行 4：性别 + 民族（同行）——性别沿用下拉；民族改为下拉，候选为官方 56 个民族简称，
+# 默认「汉」与内置证件照数据保持一致，出图直接取该值书写。
+# V3.1.9：两列均取 GRID_G2（sp(116)~sp(294) / sp(320)~sp(488)），与卡内其它框左右边缘对齐。
+spread_label(card3, "性别", 16, 161, LB, size=9)
 sex_var = StringVar(value=RANDOM_TEXT)
-sex_box = make_combo(card3, sex_var, [RANDOM_TEXT, "男", "女"], 80, 104, 148)
+sex_box = make_combo(card3, sex_var, [RANDOM_TEXT, "男", "女"],
+                     GRID_G2[0][0], 146, GRID_G2[0][1], h=BOX_H)
+photo_nation_var = StringVar(value=_ID_PHOTO_CUSTOM.get("nation", "汉"))
+spread_label(card3, "民族", 256, 161, LB, size=9)
+nation_box = make_combo(card3, photo_nation_var, NATIONS,
+                        GRID_G2[1][0], 146, GRID_G2[1][1], h=BOX_H)
+photo_nation_var.set(photo_nation_var.get() or "汉")
 
-# 输出行置于末行：分隔线 → 字段名 → 结果框（右侧同一列挂「生 成」按钮）
-Frame(card3, bg=CARD_BD).place(x=sp(16), y=sp(140), width=sp(BASE_W_REF - 60), height=1)
-spread_label(card3, "身份证号码", 16, 168, 52, size=8)
-EditText2 = out_box(card3, 116, 152, 272, 32, right=488)
+# 行 5：住址（整行占满）
+photo_addr_var = StringVar(
+    value=_ID_PHOTO_CUSTOM.get("addr", "花果山水帘洞示范区测试路 1 号"))
+spread_label(card3, "住址", 16, 199, LB, size=9)
+_card_entry(card3, photo_addr_var, GRID_L, 184, GRID_W1)
+
+# 行 6：签发机关 + 有效期限（同行，两列均取 GRID_G2）
+photo_org_var = StringVar(value=_ID_PHOTO_CUSTOM.get("org", "大同市公安局"))
+spread_label(card3, "签发机关", 16, 237, LB, size=9)
+_card_entry(card3, photo_org_var, GRID_G2[0][0], 222, GRID_G2[0][1])
+photo_life_var = StringVar(
+    value=_ID_PHOTO_CUSTOM.get("life", "2010.02.03-2025.04.30"))
+spread_label(card3, "有效期限", 256, 237, LB, size=9)
+_card_entry(card3, photo_life_var, GRID_G2[1][0], 222, GRID_G2[1][1])
+
+# 行 7：身份证号码结果行（全卡唯一输出行，右侧同列挂「生 成」按钮）
+Frame(card3, bg=CARD_BD).place(x=sp(16), y=sp(268), width=sp(BASE_W_REF - 60), height=1)
+spread_label(card3, "身份证号码", 16, 296, LB, size=8)
+EditText2 = out_box(card3, 116, 280, 272, 32, right=488)
 
 id_hint_var = StringVar(value=ID_HINT_DEFAULT)
+# V3.1.9：说明不再常驻占行，改为浮层——文字保留在 id_hint 上供隐藏使用 / 颜色状态复用，
+# 真正展示交给出生日期行（年 / 月 / 日三个框与字段名）的悬停浮层。
 id_hint = Label(card3, textvariable=id_hint_var, font=(F_UI, FS(7)), bg=CARD, fg=SUB)
-id_hint.place(x=sp(16), y=sp(186))
+for _w in (year_box, month_box, day_box):
+    bind_tip(_w, id_hint_var)
 
-# ---- 证件照输入区（V3.1.6：原独立「身份证照片」卡并入本卡，与号码共用一张卡） ----
-# 分区线 y=sp(200)：线上是号码三要素 + 号码结果，线下是证件照字段；
-# 两区共用同一标签列（x=sp(16)）与同一右缘（sp(618)），视觉上仍是一张卡。
-# 行距 sp(36)、控件高 sp(26)，与五张卡的字段节奏一致。
-# V3.1.6 字段复用：性别、出生日期不再重复设框，直接复用本卡上半区的「性别」
-# 下拉与「出生日期」年月日三框（见 _field_values）；分区内只保留证件照独有的
-# 姓名 / 民族 / 住址 / 签发机关 / 有效期限，行数由 7 行收到 6 行，行距放宽。
-Frame(card3, bg=CARD_BD).place(x=sp(16), y=sp(200), width=sp(BASE_W_REF - 60), height=1)
+# ---- 证件照分区（分区线以下：头像 + 自动抠图 + 容差 + 出图入口） ----
+# V3.1.9：说明行改为悬停浮层后，分区线与其下各行整体上移，卡片高度保持不变（仍与右栏底边对齐）
+Frame(card3, bg=CARD_BD).place(x=sp(16), y=sp(320), width=sp(BASE_W_REF - 60), height=1)
 
-# 行 1：头像文件（点路径框或「选择图片…」均可选图）+「默认」还原内置头像 + 自动抠图
+# 行 1：头像文件（点路径框或「选择图片…」均可选图）+「默认」还原内置头像
+# V3.1.9：路径框同样收进栅格（sp(116)~sp(488)），「选择图片…」落在本行动作带（sp(498)~sp(618)），
+# 「默认」顺延到下一行动作带，避免路径框右缘为给按钮让位而缩进、破坏框体对齐。
 photo_path_var = StringVar(value=PHOTO_PATH_DEFAULT)
-spread_label(card3, "头像", 16, 226, 52, size=9)
+spread_label(card3, "头像", 16, 356, LB, size=9)
 photo_path_lbl = Label(card3, textvariable=photo_path_var, font=(F_UI, FS(8)),
-                       bg="#F4F7FA", fg=SUB, anchor="w", relief="groove", bd=1,
-                       padx=sp(4), cursor="hand2")
-photo_path_lbl.place(x=sp(76), y=sp(222), width=sp(236), height=sp(26))
+                       bg=BOX_BG, fg=SUB, anchor="w", relief="flat", bd=0,
+                       highlightthickness=1, highlightbackground=BOX_BD,
+                       padx=sp(6), cursor="hand2")
+photo_path_lbl.place(x=sp(GRID_L), y=sp(340), width=sp(GRID_W1), height=sp(BOX_H + 2))
 photo_path_lbl.bind("<Button-1>", lambda e: _pick_avatar())
-flat_btn(card3, "选择图片…", _pick_avatar, 318, 222, 110, 26,
-         bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
-flat_btn(card3, "默认", _clear_avatar, 434, 222, 60, 26,
-         bg="#8A9AAB", hover="#768697", font=(F_UI, FS(8)))
-photo_cut_var = IntVar(value=1)
-Checkbutton(card3, text="自动抠图", variable=photo_cut_var,
-            font=(F_UI, FS(8), "bold"), bg=CARD, activebackground=CARD,
-            fg="#000000", anchor="w", bd=0,
-            highlightthickness=0).place(x=sp(502), y=sp(221),
-                                        width=sp(116), height=sp(26))
+flat_btn(card3, "选择图片…", _pick_avatar, GRID_ACT, 340, BTN_W, BTN_H,
+         bg=HDR_BTN, hover=HDR_BTN_H, font=BTN_FONT)
+flat_btn(card3, "默认", _clear_avatar, GRID_ACT, 380, BTN_W, BTN_H,
+         bg="#8A9AAB", hover="#768697", font=BTN_FONT)
 
-# 行 2：抠图容差（纯色背景证件照才需要，越大抠得越狠）
+# 行 2：自动抠图（与「机构代码带横线」完全同款：自绘加大加粗纯黑勾选框 + 加粗纯黑文字）
+photo_cut_var = IntVar(value=1)
+photo_cut_grp, photo_cut_cv, photo_cut_lbl = make_check(
+    card3, "自动抠图", photo_cut_var, GRID_L, 394)
+
+# 行 3：抠图容差（纯色背景证件照才需要，越大抠得越狠）
 photo_tol_var = IntVar(value=60)
-spread_label(card3, "容差", 16, 282, 52, size=9)
+# V3.1.8：容差行垂直居中修正 —— 原生 Scale 的滑槽固定贴在控件自身高度内绘制，
+# 强设 place 高度会留下空白使滑槽上浮，因此改为「只定宽、高度自适应 + anchor=w 竖居中」，
+# 滑槽中线严格落在 y=432；字段名与右侧数值说明的文本中线同样取 432。
+TOL_CY = 432
+spread_label(card3, "容差", 16, TOL_CY, LB, size=9)
 # showvalue 关闭：Tk 的 Scale 数值默认压在滑槽上，与滑块手柄打架，改由右侧标签显示
 photo_tol_scale = Scale(card3, from_=10, to=150, orient=HORIZONTAL,
                         variable=photo_tol_var, showvalue=False, bd=0,
                         font=(F_UI, FS(7)), bg=CARD, highlightthickness=0,
-                        sliderlength=sp(12))
-photo_tol_scale.place(x=sp(76), y=sp(274), width=sp(310), height=sp(34))
+                        width=sp(10), sliderlength=sp(16), troughcolor="#E3E9F2")
+photo_tol_scale.place(x=sp(GRID_L), y=sp(TOL_CY), width=sp(GRID_W1), anchor="w")
 photo_tol_lbl = Label(card3, font=(F_UI, FS(7)), bg=CARD, fg=SUB, anchor="w")
-photo_tol_lbl.place(x=sp(392), y=sp(282), width=sp(226), height=sp(20))
+# 数值说明移入动作带（sp(498)~sp(618)），滑槽右缘因此可以统一收到 sp(488)
+photo_tol_lbl.place(x=sp(GRID_ACT), y=sp(TOL_CY - 10), width=sp(BTN_W), height=sp(20))
+# 容差的完整说明改为悬停浮层（滑槽 / 字段名 / 数值提示均可浮出）
+for _w in (photo_tol_scale, photo_tol_lbl):
+    bind_tip(_w, "抠图容差 10–150：纯色背景证件照才会用到，数值越大抠得越狠；"
+                 "背景干净取 40–90，背景复杂再往上调")
 
 
 def _photo_tol_tip(*_a):
@@ -3340,51 +3631,22 @@ def _photo_tol_tip(*_a):
 photo_tol_var.trace_add("write", _photo_tol_tip)
 _photo_tol_tip()
 
-# 行 3：姓名 / 民族（性别复用本卡上半区「性别」下拉，此处不再重复设框）
-photo_name_var = StringVar(value=_ID_PHOTO_CUSTOM.get("name", "张　三"))
-spread_label(card3, "姓名", 16, 330, 52, size=9)
-_photo_entry(card3, photo_name_var, 76, 328, 236)
-photo_nation_var = StringVar(value=_ID_PHOTO_CUSTOM.get("nation", "汉"))
-spread_label(card3, "民族", 320, 330, 52, size=9)
-_photo_entry(card3, photo_nation_var, 372, 328, 246)
-
-# 行 4：住址（占满整行）
-photo_addr_var = StringVar(
-    value=_ID_PHOTO_CUSTOM.get("addr", "花果山水帘洞示范区测试路 1 号"))
-spread_label(card3, "住址", 16, 382, 52, size=9)
-_photo_entry(card3, photo_addr_var, 76, 380, 542)
-
-# 行 5：签发机关 / 有效期限（出生日期复用本卡上半区年月日三框，此处不再重复设框）
-photo_org_var = StringVar(value=_ID_PHOTO_CUSTOM.get("org", "大同市公安局"))
-spread_label(card3, "签发机关", 16, 434, 72, size=9)
-_photo_entry(card3, photo_org_var, 92, 432, 222)
-photo_life_var = StringVar(
-    value=_ID_PHOTO_CUSTOM.get("life", "2010.02.03-2025.04.30"))
-spread_label(card3, "有效期限", 330, 434, 64, size=9)
-_photo_entry(card3, photo_life_var, 398, 432, 220)
-
-# 行 6：说明 + 两个出图入口
+# 行 4：说明 + 两个出图入口（与全界面按钮同规格）
 # V3.1.5：证件照的身份号码不再单独设输入框，直接取上方「身份证号码」结果框，
 # photo_idn_var 仅作为可编程覆盖入口保留（界面不显示，默认空）。
 photo_idn_var = StringVar(value="")
 photo_hint_var = StringVar(
-    value="号码取上方结果；性别 / 出生日期复用上方，选「随机」或留空时由号码反解")
-Label(card3, textvariable=photo_hint_var, font=(F_UI, FS(7)), bg=CARD,
-      fg=SUB, anchor="w").place(x=sp(16), y=sp(482), width=sp(CARD_W - 32), height=sp(20))
-flat_btn(card3, "默认头像直接生成", lambda: _make_id_photo(True),
-         356, 506, 152, 30, bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
-flat_btn(card3, "生成图片", lambda: _make_id_photo(False), 514, 506, 104, 30)
-
-
-# V3.1.1 修复：原按钮坐标 (398,152,120,32) 与 9.6 节该卡片的「生 成」按钮完全重合，
-# 后者创建在后、堆叠在上，把「身份证图片」按钮整个盖住，界面上看不到照片入口。
-# 现移到「性别」行右侧的空白列 (358,104,160,28)：
-#   · 性别下拉框在 x=80~188，分隔线在 y=140，此处零重叠；
-#   · 右缘 sp(618) 与各卡片「生 成」按钮右缘对齐，版式整齐；
-#   · 橙色与其他蓝色按钮区分，一眼可辨。
-# V3.1.5：原橙色「身份证图片」按钮取消——证件照输入项已并入本卡下半区，
-# 出图入口由分区内的「生成图片 / 默认头像直接生成」两个按钮承担，
-# 同一张卡不再保留两个功能重复的入口（原 V3.1.1 的按钮遮挡问题一并消失）。
+    value="号码取上方结果；性别 / 民族 / 出生日期复用上方，选「随机」或留空时由号码反解")
+# V3.1.9：该说明改为浮层，移出常驻行；鼠标移至证件照区的按钮 / 头像框 / 勾选框即浮出
+PHOTO_HINT_TIP = photo_hint_var
+for _w in (photo_path_lbl, photo_cut_cv, photo_cut_lbl):
+    bind_tip(_w, PHOTO_HINT_TIP)
+btn_photo_def = flat_btn(card3, "默认头像直接生成", lambda: _make_id_photo(True),
+                         370, 478, BTN_W, BTN_H, bg=HDR_BTN, hover=HDR_BTN_H, font=BTN_FONT)
+btn_photo_gen = flat_btn(card3, "生成图片", lambda: _make_id_photo(False), 498, 478, BTN_W, BTN_H,
+                         font=BTN_FONT)
+for _w in (btn_photo_def, btn_photo_gen):
+    bind_tip(_w, PHOTO_HINT_TIP)
 
 
 # ---- 9.4 手机号码卡片 ----
@@ -3396,19 +3658,22 @@ card_title(cardPhone, "手机号", "11 位 · 归属地随地区 / 运营商")
 spread_label(cardPhone, "地区", 16, 46, 52, size=9)
 phone_prov_var = StringVar(value=RANDOM_TEXT)
 phone_prov_box = make_combo(cardPhone, phone_prov_var,
-                            [RANDOM_TEXT] + list(PHONE_DATA.keys()), 80, 32, 148)
+                            [RANDOM_TEXT] + list(PHONE_DATA.keys()),
+                            GRID_G3[0][0], 32, GRID_G3[0][1])
 Label(cardPhone, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(232), y=sp(46), anchor="w")
+      ).place(x=sp(GRID_G3[0][0] + GRID_G3[0][1] + 4), y=sp(46), anchor="w")
 phone_city_var = StringVar(value=RANDOM_TEXT)
-phone_city_box = make_combo(cardPhone, phone_city_var, [RANDOM_TEXT], 256, 32, 148)
+phone_city_box = make_combo(cardPhone, phone_city_var, [RANDOM_TEXT],
+                            GRID_G3[1][0], 32, GRID_G3[1][1])
 Label(cardPhone, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(408), y=sp(46), anchor="w")
-# 运营商行：下拉框占首列（sp(80)、宽 sp(148)），与地区行首列同坐标
+      ).place(x=sp(GRID_G3[1][0] + GRID_G3[1][1] + 4), y=sp(46), anchor="w")
+# 运营商行：V3.1.9 起改为整行占满（sp(116)~sp(488)），不再只占首列，
+# 使该行框体右缘与地区行末列、下方手机号输出框严格对齐，右侧不再留大段空白。
 spread_label(cardPhone, "运营商", 16, 82, 52, size=9)
 phone_isp_var = StringVar(value=RANDOM_TEXT)
 isp_box = make_combo(cardPhone, phone_isp_var,
-                     [RANDOM_TEXT] + PHONE_ISPS, 80, 68, 148)
-spread_label(cardPhone, "手机号码", 16, 118, 52, size=9)
+                     [RANDOM_TEXT] + PHONE_ISPS, GRID_L, 68, GRID_W1)
+spread_label(cardPhone, "手机号码", 16, 120, 52, size=9)
 EditText4 = out_box(cardPhone, 116, 104, 272, 32, right=488)
 
 
@@ -3422,18 +3687,23 @@ bank_var = StringVar(value=RANDOM_TEXT)
 bank_hint_var = StringVar(value=BANK_HINT_DEFAULT)
 # 行名与卡类型使用同一款下拉框（同 make_combo、同高 sp(28)、同起止 sp(80) ~ sp(424)），
 # 下拉候选为「随机」+ 全部银行名；选中后即时刷新下方匹配提示
-bank_box = make_combo(cardBank, bank_var, bank_names(), 80, 32, 344)
+# V3.1.9：行名 / 卡类型两行下拉框改为栅格整行（sp(116)~sp(488)），
+# 右缘与下方银行卡号输出框一致，卡内三行框体左右边缘逐像素对齐。
+bank_box = make_combo(cardBank, bank_var, bank_names(), GRID_L, 32, GRID_W1)
 bank_box.bind("<<ComboboxSelected>>", lambda e: bank_hint_update())
 spread_label(cardBank, "卡类型", 16, 82, 52, size=9)
 card_type_var = StringVar(value=RANDOM_TEXT)
 type_box = make_combo(cardBank, card_type_var,
                       [RANDOM_TEXT, "借记卡", "信用卡", "准贷记卡", "预付费卡"],
-                      80, 68, 344)
-spread_label(cardBank, "银行卡号", 16, 118, 52, size=9)
+                      GRID_L, 68, GRID_W1)
+spread_label(cardBank, "银行卡号", 16, 120, 52, size=9)
 EditText5 = out_box(cardBank, 116, 104, 272, 32, right=488)
 bank_hint = Label(cardBank, textvariable=bank_hint_var, font=(F_UI, FS(7)),
                   bg=CARD, fg=SUB, anchor="w", justify="left")
-bank_hint.place(x=sp(16), y=sp(144), width=sp(CARD_W - 60))
+# V3.1.9：匹配提示不再常驻占行，改由「行名下拉框 / 银行卡号输出框」悬停浮出；
+# Label 本身不上布局，仅作为文案与颜色状态的载体供浮层读取。
+for _w in (bank_box, EditText5):
+    bind_tip(_w, bank_hint_var, fg=lambda: bank_hint.cget("fg"))
 
 
 
@@ -3441,12 +3711,12 @@ bank_hint.place(x=sp(16), y=sp(144), width=sp(CARD_W - 60))
 # ---- 9.6 各卡片生成按钮 ----
 # 六个「生 成」按钮统一规格：x=sp(498)、宽 sp(120)、高 sp(32)，右边缘固定在 sp(618)，
 # 距卡片右内边缘 sp(14)（卡片宽 sp(632)）；y 与同行输出框完全一致，天然垂直居中。
-flat_btn(cardBiz, "生 成", lambda: _gen(EditText, printtext1), 498, 80, 120, 32)
-flat_btn(cardBiz, "生 成", lambda: _gen(EditText3, printtext4), 498, 120, 120, 32)
-flat_btn(cardBiz, "生 成", lambda: _gen(EditText1, printtext2), 498, 160, 120, 32)
-flat_btn(card3, "生 成", lambda: _gen(EditText2, printtext3), 498, 152, 120, 32)
-flat_btn(cardPhone, "生 成", lambda: _gen(EditText4, printtext5), 498, 104, 120, 32)
-flat_btn(cardBank, "生 成", lambda: _gen(EditText5, printtext6), 498, 104, 120, 32)
+flat_btn(cardBiz, "生 成", lambda: _gen(EditText, printtext1), 498, 80, BTN_W, BTN_H, font=BTN_FONT)
+flat_btn(cardBiz, "生 成", lambda: _gen(EditText3, printtext4), 498, 120, BTN_W, BTN_H, font=BTN_FONT)
+flat_btn(cardBiz, "生 成", lambda: _gen(EditText1, printtext2), 498, 160, BTN_W, BTN_H, font=BTN_FONT)
+flat_btn(card3, "生 成", lambda: _gen(EditText2, printtext3), 498, 280, BTN_W, BTN_H, font=BTN_FONT)
+flat_btn(cardPhone, "生 成", lambda: _gen(EditText4, printtext5), 498, 104, BTN_W, BTN_H, font=BTN_FONT)
+flat_btn(cardBank, "生 成", lambda: _gen(EditText5, printtext6), 498, 104, BTN_W, BTN_H, font=BTN_FONT)
 
 
 # ---- 9.7 标题栏按钮 ----
@@ -3495,20 +3765,27 @@ repo_lbl.bind("<Enter>", lambda e: repo_lbl.configure(fg=LINK_H))
 repo_lbl.bind("<Leave>", lambda e: repo_lbl.configure(fg=LINK))
 
 
-# ---- 9.11 底部合规声明滚动区 ----
+# ---- 9.11 底部合规声明区（自适应：放得下静态展示，放不下首尾相接滚动） ----
 Frame(window, bg=CARD_BD).place(x=sp(16), y=sp(670), width=sp(BASE_W_REF - 32), height=1)
 tip_canvas = Canvas(window, bg=BG, highlightthickness=0, bd=0)
 tip_canvas.place(x=0, y=sp(674), width=WW, height=sp(20))
-# 滚动文字的垂直中线（随窗口高度缩放，见 9.12）
+# 文字的垂直中线（随窗口高度缩放，见 9.12）
 TIP_CY = [sp(12)]
-# V2.9：滚动声明文字改为红色（DANGER #C0392B），滚动 / 省略号逻辑不变
-tip_item = tip_canvas.create_text(WW, sp(12), text=TIP_TEXT, anchor="w",
-                                  font=(F_UI, FS(8)), fill=DANGER)
+TIP_FONT = (F_UI, FS(8))
+TIP_ITEMS = []          # 当前画布上的文案条目（滚动模式下为多份首尾相接的副本）
+TIP_GAP = [sp(36)]      # 滚动模式下相邻两份文案之间的空隙
+TIP_MODE = ["scroll"]   # "static"=整段展示；"scroll"=首尾相接循环滚动
+TIP_JOB = [None]        # 滚动定时器句柄
+# V2.9：滚动声明文字改为红色（DANGER #C0392B）
 tip_paused = [False]
 
 
 tip_canvas.bind("<Enter>", lambda e: tip_paused.__setitem__(0, True))
 tip_canvas.bind("<Leave>", lambda e: tip_paused.__setitem__(0, False))
+# V3.1.9：声明在鼠标选中时浮出完整全文 —— 悬停 / 按下 / 拖选均弹出浮层展示 TIP_TEXT 全部内容，
+# 浮层按 sp(760) 折行（约 3 行），不受底部滚动区 sp(20) 的高度限制；指针移出后自动收起。
+# 浮层为独立 Toplevel，不改变滚动区本体尺寸与滚动节奏，不影响其它任何输入输出控件。
+bind_tip(tip_canvas, TIP_TEXT, fg=DANGER, wrap=760, press_show=True, prefer_up=True)
 
 
 # ---- 9.12 窗口手动调整大小（可拉伸 + 全界面按比例重排） ----
@@ -3655,10 +3932,11 @@ def relayout(width, height):
                 except Exception:
                     pass
     _spread_relayout(kx, ky, kf)
-    # 底部声明滚动文字随画布高度重新垂直居中
+    # 底部声明：更新文字中线后按新画布宽度重新判读展示方式
+    # （放得下→整段静态居中；放不下→重新按首尾相接布局并继续滚动）
     TIP_CY[0] = int(round(sp(12) * ky))
     try:
-        tip_canvas.coords(tip_item, tip_canvas.winfo_width(), TIP_CY[0])
+        tip_layout(int(round(WW * kx)))
     except Exception:
         pass
     LAST_SIZE[0], LAST_SIZE[1] = width, height
@@ -3713,5 +3991,5 @@ refresh_area()
 on_prov_change()
 on_bprov_change()
 on_phone_prov_change()
-tip_scroll()
+tip_layout()      # V3.1.9：先判读能否整段展示，放不下才启动首尾相接滚动
 window.mainloop()
