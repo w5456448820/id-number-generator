@@ -7,9 +7,9 @@
 文件结构（按功能分区，自上而下）：
     一、常量与配置          算法权重、数据源地址、内存数据、配色与界面文案
     二、运行时目录          资源定位、位于程序目录下的临时数据目录及其清理
-    三、数据加载            三类离线数据的读取、规整与启动加载
+    三、数据加载            四类离线数据的读取、规整与启动加载
     四、号码生成算法        六类号码的生成与校验（GB 11714 / GB 11643 / ISO 7064 / Luhn）
-    五、联网数据更新        民政部区划解析、银行卡 BIN 与手机号段加工、更新主流程
+    五、联网数据更新        民政部区划解析、银行卡 BIN、手机号段与民族代码表加工、更新主流程
     六、界面基础            DPI 感知、缩放与配色、通用控件工厂、外链打开
     七、事件处理            生成、清空、地区与日期联动、银行模糊搜索、重置
     八、数据状态窗口        内置数据版本、数据来源窗口、关于窗口
@@ -89,7 +89,7 @@ from tkinter import font as tkfont
 # 程序内所有可见版本号一律引用这两个常量，禁止再写裸字符串，避免出现
 # 「界面 V3.1、构建产物 3.1.1、源码注释 V3.1.5」这类多轨并存。
 # -----------------------------------------------------------------------------
-APP_VERSION = "3.1.10"               # 语义版本号：exe / spec / README / 关于窗口
+APP_VERSION = "3.1.11"               # 语义版本号：exe / spec / README / 关于窗口
 APP_VERSION_TAG = "V" + APP_VERSION  # 界面显示用（带 V 前缀）
 
 
@@ -133,7 +133,7 @@ RUNTIME_ROOT = ""      # 运行时临时根目录（程序目录\temp，或退�
 DATA_DIR = ""          # 实际数据目录（RUNTIME_ROOT\data）
 # 联网更新数据的持久目录：%LOCALAPPDATA%\ZhengJianHaoGenerator\data
 # 与 temp 运行时目录不同，这里的内容退出程序不清除，下次启动优先加载，
-# 卸载 / 手动清理或点「恢复内置数据」即回到随程序内置的三份 JSON。
+# 卸载 / 手动清理或点「恢复内置数据」即回到随程序内置的四份 JSON。
 UPD_DIR = ""
 
 
@@ -183,13 +183,34 @@ ISP_MAP = {"移动": "移动", "联通": "联通", "电信": "电信", "广电":
 # ---- 1.7.1 民族数据（GB/T 3304-1991 全部 56 个民族，身份证件面用简称） ----
 # 证件面上的民族一律书写简称（「汉」「蒙古」「回」…），与二代身份证实际排版一致，
 # 不写「汉族」「蒙古族」。
-NATIONS = ["汉", "蒙古", "回", "藏", "维吾尔", "苗", "彝", "壮", "布依", "朝鲜",
-           "满", "侗", "瑶", "白", "土家", "哈尼", "哈萨克", "傣", "黎", "傈僳",
-           "佤", "畲", "高山", "拉祜", "水", "东乡", "纳西", "景颇", "柯尔克孜",
-           "土", "达斡尔", "仫佬", "羌", "布朗", "撒拉", "毛南", "仡佬", "锡伯",
-           "阿昌", "普米", "塔吉克", "怒", "乌孜别克", "俄罗斯", "鄂温克", "德昂",
-           "保安", "裕固", "京", "塔塔尔", "独龙", "鄂伦春", "赫哲", "门巴",
-           "珞巴", "基诺"]
+# V3.1.11：民族纳入「数据更新」体系 —— 内置 nations.json 随程序打包，运行时由
+# reload_nations() 从数据文件加载（本机联网更新 > 程序内置）；下面这份常量只在
+# 数据文件缺失或损坏时兜底，保证下拉候选永不为空。
+NATIONS_DEFAULT = ["汉", "蒙古", "回", "藏", "维吾尔", "苗", "彝", "壮", "布依", "朝鲜",
+                   "满", "侗", "瑶", "白", "土家", "哈尼", "哈萨克", "傣", "黎", "傈僳",
+                   "佤", "畲", "高山", "拉祜", "水", "东乡", "纳西", "景颇", "柯尔克孜",
+                   "土", "达斡尔", "仫佬", "羌", "布朗", "撒拉", "毛南", "仡佬", "锡伯",
+                   "阿昌", "普米", "塔吉克", "怒", "乌孜别克", "俄罗斯", "鄂温克", "德昂",
+                   "保安", "裕固", "京", "塔塔尔", "独龙", "鄂伦春", "赫哲", "门巴",
+                   "珞巴", "基诺"]
+NATIONS = list(NATIONS_DEFAULT)     # 当前生效的民族简称列表（reload_nations 填充）
+NATION_ITEMS = []                   # 当前生效的民族明细 [{code, name, short}]
+
+# 第三方转载的民族代码表里仍有个别旧标准用字，统一归一为现行民族名称
+NATION_ALIAS = {"毛难族": "毛南", "毛南族": "毛南",
+                "崩龙族": "德昂", "德昂族": "德昂"}
+# 非民族条目（部分代码表附带「其他」「外国血统」等占位项）
+NATION_SKIP = ("其他", "外国血统", "其他民族", "未知")
+
+
+def nation_short(full):
+    """把「蒙古族」等全称归一成证件面简称（「蒙古」）；非民族占位项返回空串"""
+    name = str(full or "").strip()
+    if not name or name in NATION_SKIP:
+        return ""
+    if name in NATION_ALIAS:
+        return NATION_ALIAS[name]
+    return name[:-1] if name.endswith("族") else name
 
 
 # ---- 1.8 第三方数据下载地址（非官方） ----
@@ -204,14 +225,98 @@ BANKS_BIN_PATH = "conf2t/bcbc/master/data/bin.csv"
 BANKS_NAME_PATH = "conf2t/bcbc/master/data/name.csv"
 PHONE_TXT_PATH = "ALI1416/phone2region/master/data/phone2region.txt"
 PHONE_ZDB_PATH = "ALI1416/phone2region/master/data/phone2region.zdb"
+# 民族代码表（GB/T 3304-1991）第三方转载源：按顺序尝试，首个可用即采用
+NATION_GH_PATHS = (
+    "Lingtin/json-in-common-use/master/"
+    "56%E4%B8%AA%E5%90%8D%E6%97%8F%E6%95%B0%E6%8D%AE.json",
+    "percy507/useful_DB/master/"
+    "%E4%B8%AD%E5%9B%BD-%E6%B0%91%E6%97%8F.json",
+)
 
 
 # ---- 1.9 数据来源说明 ----
-# 三类数据随程序内置：断网即可用；联网更新为可选增强，只用于补数据新鲜度。
+# 四类数据随程序内置：断网即可用；联网更新为可选增强，只用于补数据新鲜度。
 DISTRICT_VERSION = "2023 年版"          # 民政部《县以上行政区划代码》2023 年版
-DATA_FILES = ("pca-code.json", "banks.json", "phonearea.json")
-OFFLINE_NOTE = ("内置离线数据：三类数据随程序内置，断网即可生成全部六类号码；"
+NATION_VERSION = "GB/T 3304-1991"       # 民族名称与代码国家标准（1991 年版）
+DATA_FILES = ("pca-code.json", "banks.json", "phonearea.json", "nations.json")
+OFFLINE_NOTE = ("内置离线数据：四类数据随程序内置，断网即可生成全部六类号码；"
                 "联网更新为可选增强，可随时点「立即更新」刷新，更新失败自动回落内置版本。")
+
+
+# ---- 1.9.1 数据源优先级（V3.1.11） ----
+# 统一口径：以中国官方数据为主，其他数据源为辅；官方数据不全时，由辅助数据补充。
+SOURCE_POLICY = "数据以中国官方数据为主，其他数据源为辅；官方数据不全时，由辅助数据补充。"
+# 四类数据的来源层级：
+#   official      官方发布，整类数据直接取自国家部委官网（行政区划）
+#   official_aux  以官方标准为准，官方未提供的明细由辅助源补齐（民族：GB/T 3304-1991）
+#   aux_fill      官方未公开发布该类明细，仅能用辅助源补充（手机号段：工信部只核发网号）
+#   aux           官方从未公开发布（银行卡 BIN：银联分配结果不公开）
+TIER_OFFICIAL = "official"
+TIER_OFFICIAL_AUX = "official_aux"
+TIER_AUX_FILL = "aux_fill"
+TIER_AUX = "aux"
+TIER_TEXT = {TIER_OFFICIAL: "官方", TIER_OFFICIAL_AUX: "官方+辅助",
+             TIER_AUX_FILL: "辅助补充", TIER_AUX: "辅助"}
+TIER_COLOR = {TIER_OFFICIAL: "#1F7A4D",
+              TIER_OFFICIAL_AUX: "#2F6FD0",
+              TIER_AUX_FILL: "#B9770E", TIER_AUX: "#B9770E"}
+# 未写入 tier 字段的老数据文件按此兜底
+TIER_DEFAULT = {"pca-code.json": TIER_OFFICIAL, "banks.json": TIER_AUX,
+                "phonearea.json": TIER_AUX_FILL, "nations.json": TIER_OFFICIAL_AUX}
+TIER_LEGEND = ("官方：国家部委官方发布；官方+辅助：以官方标准为准，公示明细由辅助源补齐；"
+               "辅助补充 / 辅助：官方未公开发布该类明细，暂由辅助源提供。")
+
+# 数据窗口展示用的简洁来源名称（完整来源见「来源地址」与关于窗口）
+SOURCE_SHORT = {"pca-code.json": "民政部官网",
+                "banks.json": "conf2t/bcbc",
+                "phonearea.json": "phone2region",
+                "nations.json": "GB/T 3304-1991"}
+# 来源地址（可点击打开）：每项为 (说明, URL) 列表，官方在前、辅助在后
+OPENSTD_GB3304 = ("https://openstd.samr.gov.cn/bzgk/gb/newGbInfo"
+                  "?hcno=E5C3271B62636C5DA6853A0DA23EBBA9")
+SOURCE_LINKS = {
+    "pca-code.json": [("民政部", MCA_URL)],
+    "banks.json": [("bcbc", "https://github.com/conf2t/bcbc")],
+    "phonearea.json": [("phone2region", "https://github.com/ALI1416/phone2region")],
+    "nations.json": [("GB/T 3304-1991", OPENSTD_GB3304),
+                     ("转载", "https://github.com/Lingtin/json-in-common-use")],
+}
+# 数据窗口「来源链接」列：每类数据的首要来源地址（官方优先，官方缺项时取辅助源）
+SOURCE_LINK_MAIN = {k: v[0][1] for k, v in SOURCE_LINKS.items() if v}
+# 「来源链接」列表格下方说明行
+SOURCE_LINK_TIP = ("点击「来源链接」列地址可打开对应来源页面；官方数据不全的类别按上表性质由辅助源补充，"
+                   "辅助明细链接与免责声明见「关于」窗口。")
+
+
+def link_display(url, max_px, font, max_lines=2):
+    """来源链接的表格展示文本：去掉协议前缀；超宽时按列宽折行，最多 max_lines 行
+
+    行数仍超出时按像素宽度截断并加省略号，完整地址仍可由点击事件打开。
+    """
+    txt = url or "-"
+    for _p in ("https://", "http://"):
+        if txt.startswith(_p):
+            txt = txt[len(_p):]
+            break
+
+    def _lines(t):
+        if not t:
+            return 1
+        n, cur = 1, 0.0
+        for ch in t:
+            w = font.measure(ch)
+            if cur + w > max_px:
+                n += 1
+                cur = w
+            else:
+                cur += w
+        return n
+
+    if _lines(txt) <= max_lines:
+        return txt
+    while txt and _lines(txt + "…") > max_lines:
+        txt = txt[:-1]
+    return txt + "…"
 
 
 # ---- 1.10 界面配色与字体 ----
@@ -243,8 +348,8 @@ REPO_URL = "https://github.com/w5456448820/id-number-generator"
 
 # ---- 联网更新 / 离线数据双模总开关 ------------------------------------------
 # 两种模式同时存在，互不排斥：
-#   1) 离线数据：三份 JSON 随程序内置，任何情况下都能生成全部六类号码，断网可用；
-#   2) 联网更新：开启时可在「数据更新」窗口点「立即更新」刷新三类数据，
+#   1) 离线数据：四份 JSON 随程序内置，任何情况下都能生成全部六类号码，断网可用；
+#   2) 联网更新：开启时可在「数据更新」窗口点「立即更新」刷新四类数据，
 #      更新结果持久保存到用户目录，下次启动优先使用；
 # 网络不可达或更新失败时自动回落内置数据，不影响正常使用。
 # 环境变量 ZJH_OFFLINE=1 可强制离线（完全不发起网络请求），=0 强制允许联网。
@@ -269,8 +374,8 @@ ID_HINT_DEFAULT = "年 / 月 / 日可手输，留空随机"
 
 TIP_TEXT = ("【声明】本工具生成的证件号、手机号、银行卡号均为随机虚构，仅供软件测试与系统联调使用；"
             "严禁用于伪造证件、冒用他人身份、绕过实名认证、骗取账号等任何非法用途，"
-            "由此产生的一切法律责任由使用者自行承担。行政区划数据来自国家民政部官网（官方来源），"
-            "手机号段与银行卡 BIN 为第三方开源数据（非官方来源），仅供参考。")
+            "由此产生的一切法律责任由使用者自行承担。四类数据以中国官方数据为主，"
+            "其他数据源为辅；官方数据不全时，由辅助数据补充。")
 
 
 # ---- 1.12 银行模糊检索表 ----
@@ -550,7 +655,7 @@ def normalize_districts(raw):
     return out
 
 
-# ---- 3.2 三类数据加载入口 ----
+# ---- 3.2 四类数据加载入口 ----
 
 
 def reload_regions():
@@ -614,6 +719,31 @@ def reload_phone():
     PHONE_DATA = data if isinstance(data, dict) else {}
 
 
+def reload_nations():
+    """加载民族数据（nations.json），失败或数据不完整时回落到内置默认列表"""
+    global NATIONS, NATION_ITEMS
+    raw = load_json("nations.json", {})
+    items = raw.get("nations") if isinstance(raw, dict) else None
+    out, seen = [], set()
+    for it in items or []:
+        if not isinstance(it, dict):
+            continue
+        short = str(it.get("short") or nation_short(it.get("name")) or "").strip()
+        if not short or short in seen:
+            continue
+        seen.add(short)
+        out.append({"code": str(it.get("code") or ""),
+                    "name": str(it.get("name") or (short + "族")),
+                    "short": short})
+    if len(out) >= 50:
+        NATION_ITEMS = out
+        NATIONS = [x["short"] for x in out]
+    else:
+        NATION_ITEMS = [{"code": "%02d" % (i + 1), "name": s + "族", "short": s}
+                        for i, s in enumerate(NATIONS_DEFAULT)]
+        NATIONS = list(NATIONS_DEFAULT)
+
+
 # ---- 3.3 启动即加载（必须在界面构建之前执行） ----
 # V2.9：启动即初始化运行时数据目录（程序目录 temp\data），顺带清理上次异常退出的残留
 init_runtime_dir()
@@ -621,6 +751,7 @@ init_runtime_dir()
 reload_regions()
 reload_banks()
 reload_phone()
+reload_nations()
 
 
 # =============================================================================
@@ -1090,9 +1221,48 @@ def build_banks(bin_csv, name_csv):
         item = table.setdefault(bank, {"name": names.get(bank, bank), "bins": []})
         item["bins"].append([bin6, typ, int(ln)])
     return {"meta": {"updated": date.today().isoformat(), "source": "conf2t/bcbc",
-                     "source_label": "GitHub 开源库 conf2t/bcbc（第三方）",
-                     "official": False},
+                     "source_label": "GitHub 开源库 conf2t/bcbc（辅助源）",
+                     "official": False, "tier": TIER_AUX},
             "banks": [{"code": k, "name": v["name"], "bins": v["bins"]} for k, v in table.items()]}
+
+
+# ---- 5.4.1 民族代码表加工 ----
+
+
+def build_nations(raw):
+    """
+    把第三方转载的民族代码表加工成本程序使用的结构：
+    兼容 [{code, nation}] 与 {"data": [{id, name}]} 两种写法，
+    丢弃「其他 / 外国血统」等占位项，旧标准用字归一为现行名称，
+    只保留 56 个民族，并校验完整性（不足 56 项视为数据不完整，放弃写入）。
+    """
+    txt = raw.decode("utf-8", "ignore") if isinstance(raw, (bytes, bytearray)) else str(raw)
+    data = json.loads(txt)
+    if isinstance(data, dict):
+        items = data.get("data") or data.get("nations") or data.get("list") or []
+    else:
+        items = data
+    out, seen = [], set()
+    for it in items or []:
+        if not isinstance(it, dict):
+            continue
+        code = str(it.get("code") or it.get("id") or "").strip()
+        full = str(it.get("name") or it.get("nation") or "").strip()
+        short = nation_short(full)
+        if not short or short in seen:
+            continue
+        seen.add(short)
+        out.append({"code": code, "name": full or (short + "族"), "short": short})
+    if len(out) != 56:
+        raise RuntimeError("民族数据不完整：解析到 %d 项" % len(out))
+    if not {"汉", "蒙古", "回", "藏", "维吾尔", "壮"} <= seen:
+        raise RuntimeError("民族数据缺少关键条目")
+    out.sort(key=lambda x: x["code"] or "99")
+    return {"meta": {"updated": date.today().isoformat(),
+                     "source": NATION_VERSION,
+                     "source_label": "国家标准 %s（官方标准）+ 第三方转载明细" % NATION_VERSION,
+                     "official": False, "tier": TIER_OFFICIAL_AUX, "nations": len(out)},
+            "nations": out}
 
 
 # ---- 5.5 手机号段加工 ----
@@ -1116,8 +1286,8 @@ def build_phone(txt):
     total = sum(len(v) for p in per.values() for c in p.values() for v in c.values())
     return {"meta": {"updated": date.today().isoformat(),
                      "source": "ALI1416/phone2region",
-                     "source_label": "GitHub 开源库 ALI1416/phone2region（第三方）",
-                     "official": False, "segments": total},
+                     "source_label": "GitHub 开源库 ALI1416/phone2region（辅助源）",
+                     "official": False, "tier": TIER_AUX_FILL, "segments": total},
             "data": per}
 
 
@@ -1193,8 +1363,8 @@ def build_phone_zdb(raw):
         raise RuntimeError("手机号段库解析为空")
     return {"meta": {"updated": date.today().isoformat(),
                      "source": "ALI1416/phone2region",
-                     "source_label": "GitHub 开源库 ALI1416/phone2region（第三方）",
-                     "official": False, "segments": total},
+                     "source_label": "GitHub 开源库 ALI1416/phone2region（辅助源）",
+                     "official": False, "tier": TIER_AUX_FILL, "segments": total},
             "data": per}
 
 
@@ -1203,9 +1373,11 @@ def build_phone_zdb(raw):
 
 def do_update(notify=None):
     """
-    联网更新三类数据（内置离线数据始终保留，更新失败自动回落）：
+    联网更新四类数据（内置离线数据始终保留，更新失败自动回落）：
       1) 行政区划：国家民政部官网（官方来源），下载 HTML 后解析为三级结构；
-      2) 银行卡 BIN、手机号段：第三方 GitHub 开源库（非官方来源）。
+      2) 民族：国家标准 GB/T 3304-1991 为准（官方标准），公示明细由辅助源转载补充；
+      3) 银行卡 BIN、手机号段：官方未公开发布全量明细，由 GitHub 开源库（辅助源）提供。
+    口径：数据以中国官方数据为主，其他数据源为辅；官方数据不全时，由辅助数据补充。
     更新结果写入持久目录（退出程序不删除，下次启动优先加载）。
     返回 (已更新列表, 失败列表)
     """
@@ -1245,12 +1417,12 @@ def do_update(notify=None):
             raise RuntimeError("页面编码无法识别")
         pca = build_pca_from_mca(html)
         _write_json(target, "pca-code.json", pca)
-        done.append("地区（民政部官网）")
+        done.append("地区（官方）")
     except Exception as e:
         failed.append("地区：%s" % e)
 
     # 2) 银行卡 BIN：第三方开源库
-    say("正在下载银行卡 BIN 数据（第三方）…")
+    say("正在下载银行卡 BIN 数据（辅助源）…")
     try:
         bin_csv = _gh_get(BANKS_BIN_PATH).decode("utf-8", "ignore")
         name_csv = _gh_get(BANKS_NAME_PATH).decode("utf-8", "ignore")
@@ -1258,12 +1430,12 @@ def do_update(notify=None):
         if not banks.get("banks"):
             raise RuntimeError("银行数据为空")
         _write_json(target, "banks.json", banks)
-        done.append("银行（非官方）")
+        done.append("银行（辅助）")
     except Exception as e:
         failed.append("银行：%s" % e)
 
     # 3) 手机号段：第三方开源库（优先二进制库，失败退回文本库）
-    say("正在下载手机号段数据（第三方）…")
+    say("正在下载手机号段数据（辅助源）…")
     try:
         try:
             phone = build_phone_zdb(_gh_get(PHONE_ZDB_PATH))
@@ -1272,9 +1444,26 @@ def do_update(notify=None):
         if not phone.get("data"):
             raise RuntimeError("号段数据为空")
         _write_json(target, "phonearea.json", phone)
-        done.append("手机号段（非官方）")
+        done.append("手机号段（辅助补充）")
     except Exception as e:
         failed.append("手机号段：%s" % e)
+
+    # 4) 民族：国标代码表（第三方转载，多源依次尝试）
+    say("正在下载民族代码表（官方标准 + 辅助转载）…")
+    try:
+        nations, last = None, None
+        for _path in NATION_GH_PATHS:
+            try:
+                nations = build_nations(_gh_get(_path))
+                break
+            except Exception as e:
+                last = e
+        if not nations:
+            raise last or RuntimeError("数据源不可用")
+        _write_json(target, "nations.json", nations)
+        done.append("民族（官方+辅助）")
+    except Exception as e:
+        failed.append("民族：%s" % e)
 
     say("更新完成")
     return done, failed
@@ -1610,6 +1799,68 @@ def bind_tip(widget, text, fg=None, wrap=None, press_show=False, prefer_up=False
     return widget
 
 
+# ---- 7.x 有效期限文本规范化（V3.1.11） ----
+# 输入口径统一：无论用户敲 2010.02.03-2025.04.30 / 2010-2-3 至 2025-4-30 /
+# 20100203-20250430 / 2010年2月3日-2025年4月30日，落库与出图一律用
+# 「YYYY.MM.DD-YYYY.MM.DD」；结尾「长期 / 永久」保留中文表述。
+_LIFE_TRANS = str.maketrans({
+    "０": "0", "１": "1", "２": "2", "３": "3", "４": "4",
+    "５": "5", "６": "6", "７": "7", "８": "8", "９": "9",
+    "．": ".", "。": ".", "／": "/", "－": "-", "—": "-", "–": "-",
+    "−": "-", "～": "-", "~": "-", "至": "-", "到": "-",
+    "年": ".", "月": ".", "日": "", "号": "",
+})
+_LIFE_LONG = ("长期", "永久", "长期有效")
+
+
+def _life_date_triples(text):
+    """从文本中提取年 / 月 / 日三元组（最多两段），过滤明显非法值。"""
+    out = []
+    for y, m, d in re.findall(r"(\d{4})[^0-9]{0,2}(\d{1,2})[^0-9]{0,2}(\d{1,2})", text):
+        yi, mi, di = int(y), int(m), int(d)
+        if 1900 <= yi <= 2100 and 1 <= mi <= 12 and 1 <= di <= 31:
+            out.append((yi, mi, di))
+    return out
+
+
+def normalize_life(text):
+    """把「有效期限」的各种写法统一成 2010.02.03-2025.04.30。
+
+    解析不出完整起止日期时原样返回，不猜测、不臆造。
+    """
+    s = (text or "").strip()
+    if not s:
+        return s
+    t = s.translate(_LIFE_TRANS)
+    t = re.sub(r"\s+", "", t)
+    # 8 位连写（20100203）先拆成 2010.02.03
+    t = re.sub(r"(?<!\d)(\d{4})(\d{2})(\d{2})(?!\d)", r"\1.\2.\3", t)
+    trips = _life_date_triples(t)
+    if len(trips) >= 2:
+        a, b = trips[0], trips[1]
+        return "%04d.%02d.%02d-%04d.%02d.%02d" % (a + b)
+    if len(trips) == 1:
+        a = trips[0]
+        if [w for w in _LIFE_LONG if w in s]:
+            return "%04d.%02d.%02d-长期" % a
+    return s
+
+
+def bind_life_normalize(entry, var):
+    """有效期限输入框：回车 / 失焦时把日期统一成 YYYY.MM.DD-YYYY.MM.DD。"""
+    def _apply(_e=None):
+        cur = var.get()
+        new = normalize_life(cur)
+        if new != cur:
+            var.set(new)
+        return None
+
+    entry.bind("<Return>", _apply, add="+")
+    entry.bind("<FocusOut>", _apply, add="+")
+    entry.bind("<KP_Enter>", _apply, add="+")
+    return entry
+
+
 # V2.9.4：记录所有「两端分散对齐」标签组，窗口手动缩放时按新字号重算字距，
 # 保证放大 / 缩小后各行字段名首尾仍然严格对齐（字距需跟随字号重新均分）。
 SPREAD_GROUPS = []
@@ -1871,7 +2122,8 @@ def _field_values():
                  or (EditText2.get("1.0", END) or "").strip())
                 .replace(" ", "").replace("-", "").replace("\n", "").replace("\r", "")),
         "org": photo_org_var.get().strip(),
-        "life": photo_life_var.get().strip(),
+        # V3.1.11：出图取值同样先规范化，避免「输入后未失焦直接点生成」原样落库
+        "life": normalize_life(photo_life_var.get().strip()),
     }
 
 
@@ -2775,7 +3027,12 @@ def _payload_equal(name, pa, pb):
             return normalize_districts(a) == normalize_districts(b)
         except Exception:
             return False
-    key = "banks" if isinstance(a, dict) and "banks" in a else "data"
+    key = "data"
+    if isinstance(a, dict):
+        for _k in ("banks", "nations", "data"):
+            if _k in a:
+                key = _k
+                break
     try:
         return a.get(key) == b.get(key)
     except Exception:
@@ -2805,17 +3062,28 @@ def seg_total_all():
     return total
 
 
-def offline_baseline_note():
-    """数据生效说明（数据窗口与关于窗口共用）"""
+def offline_baseline_note(one_line=False):
+    """数据生效说明（数据窗口与关于窗口共用）
+
+    V3.1.11：one_line=True 时只输出「当前生效：…（区划/银行/号段/民族）」单行口径，
+    数据窗口用这个短版；民族已并入数据更新体系，四类数据一并列出。
+    """
     dates = tuple(current_date(n) for n in DATA_FILES)
     if [n for n in DATA_FILES if runtime_file(n)]:
         if "已更新" in [data_status(n) for n in DATA_FILES]:
             tail = "与内置版本存在差异，按本机更新数据生效"
+            short_tail = "与内置版本存在差异"
         else:
             tail = "与内置版本逐项一致"
-        return ("当前生效：本机联网更新的数据（区划 %s、银行 %s、号段 %s），%s。"
+            short_tail = "与内置版本一致"
+        if one_line:
+            return ("当前生效：本机联网更新数据（区划 %s、银行 %s、号段 %s、民族 %s，%s）"
+                    % (dates + (short_tail,)))
+        return ("当前生效：本机联网更新的数据（区划 %s、银行 %s、号段 %s、民族 %s），%s。"
                 % (dates + (tail,)))
-    return ("当前生效：程序内置数据（区划 %s、银行 %s、号段 %s）；"
+    if one_line:
+        return "当前生效：程序内置数据（区划 %s、银行 %s、号段 %s、民族 %s）" % dates
+    return ("当前生效：程序内置数据（区划 %s、银行 %s、号段 %s、民族 %s）；"
             "联网更新为可选增强，断网直接使用内置版本。" % dates)
 
 
@@ -2826,11 +3094,13 @@ def baseline_status_text():
         return "本机联网更新数据与内置版本存在差异，当前按更新数据生效。"
     if "一致" in sts:
         return "内置数据与本机联网更新后的版本已比对一致（地区 31 省 / 342 市 / %d 个区县、"\
-               "银行 %d 家 / %d 个 BIN、号段 %d 个）。" % (
-                   len(ALL_DISTRICT_CODES), len(BANKS), bins_total_all(), seg_total_all())
+               "银行 %d 家 / %d 个 BIN、号段 %d 个、民族 %d 个）。" % (
+                   len(ALL_DISTRICT_CODES), len(BANKS), bins_total_all(), seg_total_all(),
+                   len(NATIONS))
     return "当前使用程序内置数据（地区 31 省 / 342 市 / %d 个区县、银行 %d 家 / %d 个 BIN、"\
-           "号段 %d 个）；联网更新为可选增强，随时可在「数据更新」中刷新。" % (
-               len(ALL_DISTRICT_CODES), len(BANKS), bins_total_all(), seg_total_all())
+           "号段 %d 个、民族 %d 个）；联网更新为可选增强，随时可在「数据更新」中刷新。" % (
+               len(ALL_DISTRICT_CODES), len(BANKS), bins_total_all(), seg_total_all(),
+               len(NATIONS))
 
 
 # ---- 8.2 数据来源窗口 ----
@@ -2844,48 +3114,78 @@ def data_manager():
     win.resizable(False, False)
     win.transient(window)
     apply_icon(win)
-    W, H = sp(620), sp(404)
-    win.geometry("%dx%d+%d+%d" % (W, H,
-                                  window.winfo_rootx() + sp(24),
-                                  window.winfo_rooty() + sp(70)))
+    # V3.1.11：表格新增「来源链接」列并紧随「来源名称」，窗口由 620 加宽到 842，
+    # 顶部说明 / 图例 / 记录数等文字按新宽度重新换行，链接不再单独占卡片。
+    W_L = 842                                  # 窗口逻辑宽度（新增来源链接列后加宽）
+    W, H = sp(W_L), sp(640)
+    PAD = 16
+    CW = W_L - 2 * PAD                          # 卡片 / 表格逻辑宽度
+    _win_x = max(0, min(window.winfo_rootx() + sp(24), _scr_w - W))
+    _win_y = window.winfo_rooty() + sp(70)
+    win.geometry("%dx%d+%d+%d" % (W, H, _win_x, _win_y))
 
     Label(win, text="数据来源与联网更新", font=(F_UI, FS(12), "bold"),
-          bg=BG, fg=TXT).place(x=sp(16), y=sp(12))
-    Label(win, text="行政区划取国家民政部官网（官方来源）；手机号段与银行卡 BIN 为第三方开源库"
-                    "（非官方来源），仅供参考。",
-          font=(F_UI, FS(8)), bg=BG, fg=SUB, justify="left"
-          ).place(x=sp(16), y=sp(38))
+          bg=BG, fg=TXT).place(x=sp(PAD), y=sp(12))
+    # V3.1.11：来源口径统一为「官方为主、辅助为辅」，并补层级图例
+    Label(win, text=SOURCE_POLICY, font=(F_UI, FS(8)), bg=BG, fg=TXT,
+          justify="left", anchor="w", wraplength=sp(CW)
+          ).place(x=sp(PAD), y=sp(38), width=sp(CW))
+    legend = Label(win, text=TIER_LEGEND, font=(F_UI, FS(8)), bg=BG, fg=SUB,
+                   justify="left", anchor="w", wraplength=sp(CW))
+    legend.place(x=sp(PAD), y=sp(58), width=sp(CW))
+    win.update_idletasks()
+    TABLE_Y = 58 + int(round(legend.winfo_reqheight() / float(S))) + 8
 
+    # 表格列坐标（逻辑像素）：类别 / 来源名称 / 来源链接 / 来源性质 / 记录数 / 生效版本日期
+    COL_CAT, COL_SRC, COL_LINK = 14, 88, 194
+    COL_TIER, COL_CNT, COL_DATE = 494, 570, 710
+    LINK_W = 300
+    ROW_H = 40                                  # 行高：来源链接允许折两行
+    TB_H = 34 + 4 * ROW_H + 10
     frame = Frame(win, bg=CARD, highlightbackground=CARD_BD, highlightthickness=1)
-    frame.place(x=sp(16), y=sp(64), width=sp(588), height=sp(146))
+    frame.place(x=sp(PAD), y=sp(TABLE_Y), width=sp(CW), height=sp(TB_H))
 
-    cols = ((14, "数据类别"), (92, "来源名称"), (266, "性质"), (318, "记录数"), (502, "生效版本日期"))
+    _lf = tkfont.Font(family=F_UI, size=FS(8))
+    _link_px = sp(LINK_W) - sp(12)              # 链接列文本可用像素宽度
+
+    cols = ((COL_CAT, "数据类别"), (COL_SRC, "来源名称"), (COL_LINK, "来源链接"),
+            (COL_TIER, "来源性质"), (COL_CNT, "记录数"), (COL_DATE, "生效版本日期"))
     for cx, ct in cols:
         Label(frame, text=ct, font=(F_UI, FS(8), "bold"), bg=CARD, fg=SUB
               ).place(x=sp(cx), y=sp(8))
-    Frame(frame, bg=CARD_BD).place(x=sp(8), y=sp(27), width=sp(572), height=1)
+    Frame(frame, bg=CARD_BD).place(x=sp(8), y=sp(27), width=sp(CW - 16), height=1)
 
     row_labels = []
 
-    def add_row(idx, cat, src, official, cnt, bdate):
-        y = 34 + idx * 32
+    def add_row(idx, cat, src, link, tier, cnt, bdate):
+        y = 34 + idx * ROW_H
+        _cy = sp(y + 2)                          # 单元格纵向基准
+        _ch = sp(ROW_H - 6)                      # 单元格高度（文字垂直居中）
         cells = []
         cells.append(Label(frame, text=cat, font=(F_UI, FS(9), "bold"),
                            bg=CARD, fg=TXT, anchor="w"))
-        cells[-1].place(x=sp(14), y=sp(y), width=sp(74))
+        cells[-1].place(x=sp(COL_CAT), y=_cy, width=sp(74), height=_ch)
         cells.append(Label(frame, text=src, font=(F_UI, FS(8)),
                            bg=CARD, fg=TXT, anchor="w"))
-        cells[-1].place(x=sp(92), y=sp(y + 2), width=sp(170))
-        cells.append(Label(frame, text=("官方" if official else "非官方"),
+        cells[-1].place(x=sp(COL_SRC), y=_cy, width=sp(104), height=_ch)
+        # 来源链接：展示去协议前缀的地址（最多折两行），点击打开完整链接
+        _lk = Label(frame, text=link_display(link, _link_px, _lf),
+                    font=(F_UI, FS(8)), bg=CARD, fg=PRIMARY,
+                    anchor="w", justify="left", cursor="hand2",
+                    wraplength=sp(LINK_W - 12))
+        _lk.place(x=sp(COL_LINK), y=_cy, width=sp(LINK_W), height=_ch)
+        _lk.bind("<Button-1>", lambda e, u=link: webbrowser.open(u))
+        cells.append(_lk)
+        cells.append(Label(frame, text=TIER_TEXT.get(tier, TIER_TEXT[TIER_AUX]),
                            font=(F_UI, FS(8), "bold"), bg=CARD,
-                           fg=(SUCCESS if official else "#B9770E"), anchor="w"))
-        cells[-1].place(x=sp(266), y=sp(y + 2), width=sp(46))
+                           fg=TIER_COLOR.get(tier, TIER_COLOR[TIER_AUX]), anchor="w"))
+        cells[-1].place(x=sp(COL_TIER), y=_cy, width=sp(74), height=_ch)
         cells.append(Label(frame, text=cnt, font=(F_UI, FS(8)),
                            bg=CARD, fg=SUB, anchor="w"))
-        cells[-1].place(x=sp(318), y=sp(y + 2), width=sp(180))
+        cells[-1].place(x=sp(COL_CNT), y=_cy, width=sp(138), height=_ch)
         cells.append(Label(frame, text=bdate, font=(F_UI, FS(8)),
                            bg=CARD, fg=SUB, anchor="w"))
-        cells[-1].place(x=sp(502), y=sp(y + 2), width=sp(78))
+        cells[-1].place(x=sp(COL_DATE), y=_cy, width=sp(96), height=_ch)
         row_labels.append(cells)
 
     def rebuild_rows():
@@ -2893,60 +3193,111 @@ def data_manager():
             for c in cells:
                 c.destroy()
         del row_labels[:]
-        add_row(0, "行政区划", "中华人民共和国民政部官网", True,
+        add_row(0, "行政区划", SOURCE_SHORT["pca-code.json"],
+                SOURCE_LINK_MAIN["pca-code.json"], TIER_OFFICIAL,
                 "%d 省 / %d 市 / %d 区县" % (len(PROVINCES),
                                              sum(len(cs) for _c, _n, cs in PROVINCES),
                                              len(ALL_DISTRICT_CODES)),
                 current_date("pca-code.json"))
-        add_row(1, "银行卡 BIN", "GitHub · conf2t/bcbc", False,
+        add_row(1, "民族代码表", SOURCE_SHORT["nations.json"],
+                SOURCE_LINK_MAIN["nations.json"], TIER_OFFICIAL_AUX,
+                "%d 个民族" % len(NATIONS), current_date("nations.json"))
+        add_row(2, "手机号段", SOURCE_SHORT["phonearea.json"],
+                SOURCE_LINK_MAIN["phonearea.json"], TIER_AUX_FILL,
+                "%d 个号段" % seg_total_all(), current_date("phonearea.json"))
+        add_row(3, "银行卡 BIN", SOURCE_SHORT["banks.json"],
+                SOURCE_LINK_MAIN["banks.json"], TIER_AUX,
                 "%d 家 / %d 个 BIN" % (len(BANKS), bins_total_all()),
                 current_date("banks.json"))
-        add_row(2, "手机号段", "GitHub · ALI1416/phone2region", False,
-                "%d 个号段" % seg_total_all(), current_date("phonearea.json"))
 
     rebuild_rows()
 
+    # ---- 链接说明（V3.1.11）：链接已进入表格列，此处只说明交互与辅助来源去向 ----
+    tip = Label(win, text=SOURCE_LINK_TIP, font=(F_UI, FS(8)), bg=BG, fg=SUB,
+                justify="left", anchor="w", wraplength=sp(CW))
+    TIP_Y = TABLE_Y + TB_H + 8
+    tip.place(x=sp(PAD), y=sp(TIP_Y), width=sp(CW))
+    win.update_idletasks()
+    TIP_H = max(14, int(round(tip.winfo_reqheight() / float(S))))
+    INFO_Y = TIP_Y + TIP_H + 8
+    TXT_W = CW - 24                    # 卡片内文字逻辑宽度
     info = Frame(win, bg=CARD, highlightbackground=CARD_BD, highlightthickness=1)
-    info.place(x=sp(16), y=sp(218), width=sp(588), height=sp(84))
+    info.place(x=sp(PAD), y=sp(INFO_Y), width=sp(CW), height=sp(84))
     Label(info, text="内置离线数据", font=(F_UI, FS(9), "bold"),
           bg=CARD, fg=TXT).place(x=sp(12), y=sp(6))
-    Label(info, text=OFFLINE_NOTE, font=(F_UI, FS(8)), bg=CARD, fg=SUB,
-          justify="left", anchor="w", wraplength=sp(560)
-          ).place(x=sp(12), y=sp(26), width=sp(560), height=sp(18))
-    base_lbl = Label(info, text=offline_baseline_note(), font=(F_UI, FS(8)),
+    # V3.1.11：说明文字不再写死高度 —— 原先固定 sp(18) / sp(32)，在 200% 缩放下
+    # 两段文案各需两行，第二行被卡片裁掉并与相邻文字互相压盖；改为先按实际换行
+    # 行数取控件请求高度，再顺次把状态说明、底部按钮下移、窗口按内容收口。
+    note_lbl = Label(info, text=OFFLINE_NOTE, font=(F_UI, FS(8)), bg=CARD, fg=SUB,
+                     justify="left", anchor="w", wraplength=sp(TXT_W))
+    note_lbl.place(x=sp(12), y=sp(28), width=sp(TXT_W))
+    base_lbl = Label(info, text=offline_baseline_note(True), font=(F_UI, FS(8)),
                      bg=CARD, fg=SUCCESS, justify="left", anchor="w",
-                     wraplength=sp(560))
-    base_lbl.place(x=sp(12), y=sp(46), width=sp(560), height=sp(32))
+                     wraplength=sp(TXT_W))
+    _layout = {"st": None, "btns": []}
 
-    def mode_note():
-        """数据窗口状态说明：强制离线 / 已联网更新 / 内置数据待更新 三种口径"""
-        if offline_mode():
-            return ("离线模式（已强制关闭联网）：三类数据全部使用程序内置版本，"
-                    "断网可用，不发起任何网络请求。")
-        if [n for n in DATA_FILES if runtime_file(n)]:
-            if "已更新" in [data_status(n) for n in DATA_FILES]:
-                tail = "与内置版本存在差异，按本机更新数据生效"
+    def relayout_offline():
+        """按「内置离线数据」卡片实际文字高度重排状态说明 / 按钮 / 窗口高度。"""
+        win.update_idletasks()
+        _note_h = max(note_lbl.winfo_reqheight(), sp(14))
+        _base_y = sp(28) + _note_h + sp(6)
+        base_lbl.place(x=sp(12), y=_base_y, width=sp(TXT_W))
+        win.update_idletasks()
+        _base_h = max(base_lbl.winfo_reqheight(), sp(14))
+        info.place_configure(height=_base_y + _base_h + sp(10))
+        _st_y = sp(INFO_Y) + (_base_y + _base_h + sp(10)) + sp(8)
+        if _layout["st"] is not None:
+            _st = _layout["st"]
+            _st.place_configure(y=_st_y)
+            win.update_idletasks()
+            # 状态行为空（默认态）时不计高度，按钮与窗口整体上收
+            if st_var.get().strip():
+                _st_h = max(_st.winfo_reqheight(), sp(14))
             else:
-                tail = "与内置版本一致"
-            return ("联网更新模式：当前生效的是本机联网更新的数据（已持久保存，"
-                    "下次启动仍优先使用，%s）；点「恢复内置数据」可回到内置版本。" % tail)
-        return ("联网更新 + 内置离线双模：当前生效的是程序内置数据；点「立即更新」"
-                "可联网刷新三类数据，无网络或更新失败自动回落内置数据。")
+                _st_h = 0
+        else:
+            _st_h = sp(15)
+        _btn_y = int(round((_st_y + _st_h + sp(8)) / float(S)))
+        for _b in _layout["btns"]:
+            _b.place_configure(y=sp(_btn_y))
+        _win_h = sp(_btn_y) + sp(34) + sp(14)
+        win.geometry("%dx%d+%d+%d" % (W, _win_h, _win_x, _win_y))
 
-    st_var = StringVar(value=mode_note())
+    # V3.1.11：默认不再展示常驻状态说明句，状态行只承担更新进度/结果提示
+    st_var = StringVar(value="")
     st = Label(win, textvariable=st_var, font=(F_UI, FS(8)), bg=BG, fg=SUB,
-               justify="left", anchor="w", wraplength=sp(586))
-    st.place(x=sp(18), y=sp(304), width=sp(586), height=sp(46))
+               justify="left", anchor="w", wraplength=sp(CW - 4))
+    st.place(x=sp(PAD + 2), y=sp(INFO_Y + 84 + 8), width=sp(CW - 4))
+    _layout["st"] = st
 
+    def set_status(text, fg=None):
+        """写入状态行提示，并按实际文本高度重排按钮与窗口高度。"""
+        st_var.set(text)
+        if fg is not None:
+            try:
+                st.configure(fg=fg)
+            except Exception:
+                pass
+        try:
+            relayout_offline()
+        except Exception:
+            pass
+
+    # 底部按钮组按新窗口宽度水平居中（总宽 460 逻辑像素，间距 8）
+    _bx = (W_L - 460) // 2
     upd_btn = flat_btn(win, "离线状态" if offline_mode() else "立即更新",
-                       None, 16, 356, 100, 34)
-    rst_btn = flat_btn(win, "恢复内置数据", None, 122, 356, 120, 34,
+                       None, _bx, 356, 100, 34)
+    rst_btn = flat_btn(win, "恢复内置数据", None, _bx + 108, 356, 120, 34,
                        bg=HDR_BTN, hover=HDR_BTN_H)
-    flat_btn(win, "打开数据目录",
-             lambda: os.startfile(update_data_dir())
-             if os.path.isdir(update_data_dir()) else None,
-             248, 356, 120, 34, bg=HDR_BTN, hover=HDR_BTN_H)
-    flat_btn(win, "关 闭", win.destroy, 500, 356, 96, 34, bg="#8A9AAB", hover="#768697")
+    dir_btn = flat_btn(win, "打开数据目录",
+                       lambda: os.startfile(update_data_dir())
+                       if os.path.isdir(update_data_dir()) else None,
+                       _bx + 236, 356, 120, 34, bg=HDR_BTN, hover=HDR_BTN_H)
+    close_btn = flat_btn(win, "关 闭", win.destroy, _bx + 364, 356, 96, 34,
+                         bg="#8A9AAB", hover="#768697")
+    _layout["btns"] = [upd_btn, rst_btn, dir_btn, close_btn]
+    # 文字与按钮全部就位后按实际内容高度重排一次（窗口高度随之收口）
+    relayout_offline()
 
     def do_update_click():
         try:
@@ -2954,12 +3305,11 @@ def data_manager():
             upd_btn.configure(bg="#B9C6D6")
         except Exception:
             pass
-        st.configure(fg=PRIMARY)
-        st_var.set("正在连接数据源，请稍候…")
+        set_status("正在连接数据源，请稍候…", PRIMARY)
 
         def notify(msg):
             def apply_msg():
-                st_var.set(msg)
+                set_status(msg)
             try:
                 win.after(0, apply_msg)
             except Exception:
@@ -2979,9 +3329,13 @@ def data_manager():
                         pass
                     rebuild_rows()
                     try:
-                        base_lbl.configure(text=offline_baseline_note(),
-                                           fg=("#B9770E" if "存在差异" in offline_baseline_note()
+                        base_lbl.configure(text=offline_baseline_note(True),
+                                           fg=("#B9770E" if "存在差异" in offline_baseline_note(True)
                                                else SUCCESS))
+                    except Exception:
+                        pass
+                    try:
+                        relayout_offline()
                     except Exception:
                         pass
                 parts = []
@@ -2989,13 +3343,9 @@ def data_manager():
                     parts.append("已更新：" + "、".join(done))
                 if failed:
                     parts.append("失败：" + "；".join(failed))
-                st_var.set("  ".join(parts) if parts else "没有可更新的数据")
-                st.configure(fg=(DANGER if (failed and not done) else
-                                 ("#B9770E" if failed else SUCCESS)))
-                try:
-                    st_var.set(st_var.get() + "  " + mode_note())
-                except Exception:
-                    pass
+                set_status("  ".join(parts) if parts else "没有可更新的数据",
+                           DANGER if (failed and not done) else
+                           ("#B9770E" if failed else SUCCESS))
                 try:
                     upd_btn.configure(bg=PRIMARY)
                     upd_btn.bind("<Button-1>", lambda e: do_update_click())
@@ -3008,9 +3358,8 @@ def data_manager():
                 pass
 
         if offline_mode():
-            st.configure(fg="#B9770E")
-            st_var.set("离线模式：不联网，三类数据均用程序内置版本，"
-                       "断网即可完整生成六类号码。")
+            set_status("离线模式：不联网，四类数据均用程序内置版本，"
+                       "断网即可完整生成六类号码。", "#B9770E")
             try:
                 upd_btn.configure(bg=PRIMARY)
                 upd_btn.bind("<Button-1>", lambda e: do_update_click())
@@ -3018,9 +3367,8 @@ def data_manager():
                 pass
             return
         if not net_available():
-            st.configure(fg="#B9770E")
-            st_var.set("当前无网络或数据源不可达：已自动使用程序内置数据，"
-                       "联网后可再点「立即更新」。")
+            set_status("当前无网络或数据源不可达：已自动使用程序内置数据，"
+                       "联网后可再点「立即更新」。", "#B9770E")
             try:
                 upd_btn.configure(bg=PRIMARY)
                 upd_btn.bind("<Button-1>", lambda e: do_update_click())
@@ -3033,7 +3381,7 @@ def data_manager():
         """恢复内置数据：删除本机联网更新文件并重新加载内置版本"""
         if not messagebox.askyesno(
                 "恢复内置数据",
-                "将删除本机联网更新的三类数据文件，回到随程序内置版本。\n"
+                "将删除本机联网更新的四类数据文件，回到随程序内置版本。\n"
                 "内置数据不受影响，之后仍可重新联网更新。是否继续？",
                 parent=win):
             return
@@ -3041,16 +3389,18 @@ def data_manager():
         apply_data_reload()
         rebuild_rows()
         try:
-            base_lbl.configure(text=offline_baseline_note(), fg=SUCCESS)
+            base_lbl.configure(text=offline_baseline_note(True), fg=SUCCESS)
+        except Exception:
+            pass
+        try:
+            relayout_offline()
         except Exception:
             pass
         if removed:
-            st.configure(fg=SUCCESS)
-            st_var.set("已恢复内置数据（清理 %d 个更新文件）；当前生效：程序内置版本。"
-                       % len(removed))
+            set_status("已恢复内置数据（清理 %d 个更新文件）；当前生效：程序内置版本。"
+                       % len(removed), SUCCESS)
         else:
-            st.configure(fg=SUB)
-            st_var.set("当前已是程序内置数据，无需恢复。")
+            set_status("当前已是程序内置数据，无需恢复。", SUB)
 
     upd_btn.bind("<Button-1>", lambda e: do_update_click())
     rst_btn.bind("<Button-1>", lambda e: do_restore())
@@ -3080,12 +3430,19 @@ def apply_data_reload():
         reload_regions()
         reload_banks()
         reload_phone()
+        reload_nations()
     except Exception:
         return
     prov_values = [RANDOM_TEXT] + [name for _, name, _ in PROVINCES]
     prov_box["values"] = prov_values
     bprov_box["values"] = prov_values
     phone_prov_box["values"] = [RANDOM_TEXT] + list(PHONE_DATA.keys())
+    try:
+        cur_nation = photo_nation_var.get().strip()
+        nation_box["values"] = list(NATIONS)
+        photo_nation_var.set(cur_nation if cur_nation in NATIONS else "汉")
+    except Exception:
+        pass
     bank_var.set(RANDOM_TEXT)
     bank_hint_var.set(BANK_HINT_DEFAULT)
     bank_hint.configure(fg=SUB)
@@ -3108,6 +3465,7 @@ def about_text():
     dist_n = len(ALL_DISTRICT_CODES)
     bank_n, bin_n, seg_n = len(BANKS), bins_total_all(), seg_total_all()
     bd, pd = bundled_date("banks.json"), bundled_date("phonearea.json")
+    nation_n, nd = len(NATIONS), bundled_date("nations.json")
     return f"""证件号生成器 {APP_VERSION_TAG}
 
 【用途】
@@ -3116,12 +3474,16 @@ def about_text():
 所有号码均为随机虚构，不代表任何真实主体或真实账户。
 
 【联网更新 + 内置离线双模】
-三类数据（行政区划 / 银行卡 BIN / 手机号段）随程序内置，断网即可生成全部六类
-号码；联网更新为可选增强。本版内置基线：
+四类数据（行政区划 / 银行卡 BIN / 手机号段 / 民族代码表）随程序内置，断网即可
+生成全部六类号码；联网更新为可选增强。本版内置基线：
    · 行政区划：民政部官网（官方），{prov_n} 省 / {city_n} 市 / {dist_n} 个区县，
      内置版本 {DISTRICT_VERSION}；
-   · 银行卡 BIN：第三方（非官方），{bank_n} 家银行 / {bin_n} 个 BIN，内置版本 {bd}；
-   · 手机号段：第三方（非官方），{seg_n} 个号段，内置版本 {pd}。
+   · 银行卡 BIN：辅助源（官方未公开全量表），{bank_n} 家银行 / {bin_n} 个 BIN，
+     内置版本 {bd}，来源 https://github.com/conf2t/bcbc ；
+   · 手机号段：辅助补充（工信部公示号段资源 + 辅助源明细），{seg_n} 个号段，
+     内置版本 {pd}，来源 https://github.com/ALI1416/phone2region ；
+   · 民族代码表：官方 + 辅助（GB/T 3304-1991 官方标准，明细由辅助源转载），
+     {nation_n} 个民族，内置版本 {nd}，标准页 {OPENSTD_GB3304} 。
 加载优先级：本机联网更新数据 > 程序内置数据。联网更新的文件写入
 %LOCALAPPDATA%\\ZhengJianHaoGenerator\\data，退出程序不清除，下次启动优先使用；
 无网络、数据源不可达或更新失败时自动回落内置版本，不影响正常生成。数据更新窗口
@@ -3142,7 +3504,7 @@ def about_text():
 
 【V3.1.7 更新】
 1. 联网更新与离线数据并存：取消旧版硬编码的“完全离线”，改为默认允许联网更新、
-   断网自动回落内置数据；三份数据仍随程序内置，任何情况下都能生成全部六类号码；
+   断网自动回落内置数据；四类数据仍随程序内置，任何情况下都能生成全部六类号码；
 2. 联网更新结果持久化：更新文件改写入 %LOCALAPPDATA%\ZhengJianHaoGenerator\data
    （旧版写临时目录并在退出时清理，导致每次启动都要重下），退出不清除，下次启动
    优先加载；临时目录仍只放运行时中间文件；
@@ -3175,7 +3537,7 @@ def about_text():
 2. 身份证照片新增设置窗口：可选头像、自动抠图开关、抠图容差滑块与实时预览；
 3. 自动抠图改为纯 Pillow 实现，不再依赖 opencv-python / numpy；修正头像贴入
    位置为 (1500, 690)，左侧姓名、住址与公民身份号码不再被遮挡；
-4. 默认开启离线模式：不发起任何联网请求，三份数据全部使用程序内置版本
+4. 默认开启离线模式：不发起任何联网请求，全部数据使用程序内置版本
    （V3.1.7 起改为默认允许联网更新、断网自动回落内置数据）；
    另附离线启动器 启动.bat 与随包离线 pillow 库（不下载、不自动装包）；
 5. 照片设置窗口新增「证件信息」区：姓名 / 性别 / 民族 / 出生日期 / 住址 /
@@ -3272,22 +3634,39 @@ def about_text():
 开源地址见上方链接，问题反馈与版本更新请以仓库页面为准。
 
 【数据来源】
-一、行政区划（官方来源）
+数据以中国官方数据为主，其他数据源为辅；官方数据不全时，由辅助数据补充。
+四类数据在「数据来源」窗口与更新结果中按 官方 / 官方+辅助 / 辅助补充 / 辅助
+标注来源性质，并在「来源名称」后以「来源链接」列给出可点击的来源地址（地址过长
+自动折行，点击即打开完整链接）。
+
+一、行政区划（官方）
    中华人民共和国民政部官网
    https://www.mca.gov.cn/mzsj/xzqh/2023/202301xzqh.html
    页面为两列表格（6 位区划代码 + 单位名称），程序按码长 2 / 4 / 6 构建
    省 - 市 - 县三级结构，仅保留可作为身份证地址码的合法 6 位区县码；
    东莞、中山等不设区的地级市沿用“市本级”规则。
 
-二、银行卡 BIN（第三方，非官方来源）
-   GitHub 开源库 conf2t/bcbc
+二、银行卡 BIN（辅助：官方未公开发布全量 BIN-银行对应表，由辅助源提供）
+   官方依据：ISO/IEC 7812 发卡行标识码规则（无公开全量对照表）
+   辅助源：GitHub 开源库 conf2t/bcbc
+   https://github.com/conf2t/bcbc
 
-三、手机号段（第三方，非官方来源）
-   GitHub 开源库 ALI1416/phone2region
+三、手机号段（辅助补充：工信部公示号段资源，明细由辅助源提供）
+   官方依据：工业和信息化部电信网码号资源使用证书公示
+   https://www.miit.gov.cn/
+   辅助源：GitHub 开源库 ALI1416/phone2region
+   https://github.com/ALI1416/phone2region
+
+四、民族代码表（官方标准 + 辅助明细）
+   官方标准：国家标准 GB/T 3304-1991《中国各民族名称的罗马字母拼写法和代码》（56 项）
+   https://openstd.samr.gov.cn/bzgk/gb/newGbInfo?hcno=E5C3271B62636C5DA6853A0DA23EBBA9
+   辅助明细：GitHub 转载 Lingtin/json-in-common-use、percy507/useful_DB，按代码顺序
+   解析，旧标准用字（毛难 / 崩龙）归一为现行用字（毛南 / 德昂），并转成证件面简称；
+   国标未列出的“其他 / 外国血统”等占位项不纳入。
 
 【使用说明】
-1. 三类数据已随程序内置，断网即可用；顶部“数据更新”为可选联网增强，用于刷新
-   数据新鲜度，更新结果显示各类数据来源性质、名称与版本日期；更新结果写入
+1. 四类数据已随程序内置，断网即可用；顶部“数据更新”为可选联网增强，用于刷新
+   数据新鲜度，更新结果显示各类数据来源性质、名称、来源链接与版本日期；更新结果写入
    %LOCALAPPDATA%\ZhengJianHaoGenerator\data 并持久保存（下次启动优先使用），
    下载完成后立即生效；无网络或更新失败自动回落内置数据，也可一键“恢复内置数据”；
 2. 银行卡“银行”框可直接输入：输入即过滤候选，回车选中首个匹配项，点击下拉
@@ -3579,7 +3958,9 @@ _card_entry(card3, photo_org_var, GRID_G2[0][0], 222, GRID_G2[0][1])
 photo_life_var = StringVar(
     value=_ID_PHOTO_CUSTOM.get("life", "2010.02.03-2025.04.30"))
 spread_label(card3, "有效期限", 256, 237, LB, size=9)
-_card_entry(card3, photo_life_var, GRID_G2[1][0], 222, GRID_G2[1][1])
+# V3.1.11：日期自动规范化 —— 回车 / 失焦时把任意写法统一成 2010.02.03-2025.04.30
+photo_life_entry = _card_entry(card3, photo_life_var, GRID_G2[1][0], 222, GRID_G2[1][1])
+bind_life_normalize(photo_life_entry, photo_life_var)
 
 # 行 7：身份证号码结果行（全卡唯一输出行，右侧同列挂「生 成」按钮）
 Frame(card3, bg=CARD_BD).place(x=sp(16), y=sp(268), width=sp(BASE_W_REF - 60), height=1)
