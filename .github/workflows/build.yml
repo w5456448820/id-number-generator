@@ -26,7 +26,14 @@ jobs:
       - name: Install PyInstaller
         run: |
           python -m pip install --upgrade pip
-          python -m pip install pyinstaller
+          python -m pip install pyinstaller pillow
+          # V3.1：自动抠图为纯 Pillow 实现，无需 opencv / numpy
+
+      - name: Verify idphoto module (source)
+        shell: pwsh
+        run: |
+          python -c "import PIL, idphoto; from idphoto import Card, auto_matte; print('idphoto OK:', idphoto.__file__)"
+          if ($LASTEXITCODE -ne 0) { Write-Error "idphoto 模块自检失败"; exit 1 }
 
       - name: Build single-file exe
         shell: pwsh
@@ -44,6 +51,17 @@ jobs:
             --add-data "banks.json;." `
             --add-data "phonearea.json;." `
             --add-data "app.ico;." `
+            --add-data "idphoto/usedres;idphoto/usedres" `
+            --hidden-import=idphoto `
+            --hidden-import=idphoto.generator `
+            --hidden-import=idphoto.matting `
+            --hidden-import=idphoto.resource `
+            --hidden-import=PIL.Image `
+            --hidden-import=PIL.ImageDraw `
+            --hidden-import=PIL.ImageFont `
+            --hidden-import=PIL.ImageChops `
+            --hidden-import=PIL.ImageFilter `
+            --hidden-import=PIL.ImageStat `
             --name $name `
             id_generator.py
           if (-not (Test-Path "dist/$name.exe")) {

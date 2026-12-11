@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-证件号生成器 V2.9.5（ZhengJianHaoGenerator）
+证件号生成器 V3.1.6（ZhengJianHaoGenerator）
 基于原作者 V1.0.0 扩展的单文件 Tkinter 桌面工具，可离线生成六类随机虚构号码：
 统一社会信用代码、营业执照注册号、组织机构代码、居民身份证号码、手机号码、银行卡号。
 
@@ -28,7 +28,9 @@ V2.5 企业类号码独立地区；V2.6 三类企业号码合并为同一区域�
 改为与「卡类型」同款下拉框；V2.9.4 支持手动拖动缩放窗口，全部控件按比例重排、
 字号同步缩放；V2.9.5 修复手动缩放无反应与底部被任务栏遮挡、修正字号单位混用导致
 文字发虚缩得过头的问题，最小客户区改为基准的 72%，
-字号随窗口缩放，标签分散对齐字距随字号重算（仅用于测试，禁止伪造证件）。
+字号随窗口缩放，标签分散对齐字距随字号重算；V3.1.6 版本号收敛到唯一常量
+APP_VERSION（界面 / 构建 / 说明统一）、界面基准宽度 560 → 660、证件照分区与身份证
+卡上半区共用性别与出生日期控件（仅用于测试，禁止伪造证件）。
 
 【用途声明】本程序生成的号码均为随机虚构，仅供软件开发测试、系统联调、
 数据脱敏演示等合法场景使用。严禁用于伪造证件、冒用他人身份、绕过实名认证
@@ -55,7 +57,20 @@ import struct
 import zipfile
 import urllib.request
 import urllib.error
+import socket
 import webbrowser
+import subprocess
+
+# 合并自 airob0t/idcardgenerator（GPL-3.0）：身份证照片生成
+# 保留真实异常：过去一律吞掉后只给一条笼统的依赖提示，会把
+# 「打包漏收 idphoto」「模块文件缺失」等完全不同的原因误导成缺 pillow。
+try:
+    from idphoto import Card as _IdPhotoCard  # noqa: F401
+    import idphoto
+    IDPHOTO_IMPORT_ERROR = None
+except Exception as _idphoto_exc:  # 依赖缺失时不影响主功能
+    idphoto = None
+    IDPHOTO_IMPORT_ERROR = _idphoto_exc
 from datetime import date, timedelta
 from tkinter import *
 from tkinter import ttk, messagebox
@@ -65,6 +80,16 @@ from tkinter import font as tkfont
 # =============================================================================
 # 一、常量与配置
 # =============================================================================
+# -----------------------------------------------------------------------------
+# 版本号唯一来源（V3.1.6 起）
+#
+# 规则：每次对程序做任何调整（界面 / 功能 / 文案 / 数据），都必须把下面这处
+# 版本号递增一次补丁号（3.1.6 -> 3.1.7 -> ...），并同步 exe 名 / spec 名 / README。
+# 程序内所有可见版本号一律引用这两个常量，禁止再写裸字符串，避免出现
+# 「界面 V3.1、构建产物 3.1.1、源码注释 V3.1.5」这类多轨并存。
+# -----------------------------------------------------------------------------
+APP_VERSION = "3.1.7"                # 语义版本号：exe / spec / README / 关于窗口
+APP_VERSION_TAG = "V" + APP_VERSION  # 界面显示用（带 V 前缀）
 
 
 # ---- 1.1 组织机构代码 / 统一社会信用代码 ----
@@ -105,6 +130,10 @@ APP_NAME = "ZhengJianHaoGenerator"
 # 正常退出时删除整个 temp，进程异常退出的残留由下次启动清理。
 RUNTIME_ROOT = ""      # 运行时临时根目录（程序目录\temp，或退化目录）
 DATA_DIR = ""          # 实际数据目录（RUNTIME_ROOT\data）
+# 联网更新数据的持久目录：%LOCALAPPDATA%\ZhengJianHaoGenerator\data
+# 与 temp 运行时目录不同，这里的内容退出程序不清除，下次启动优先加载，
+# 卸载 / 手动清理或点「恢复内置数据」即回到随程序内置的三份 JSON。
+UPD_DIR = ""
 
 
 # ---- 1.4 行政区划数据源（官方） ----
@@ -169,8 +198,8 @@ PHONE_ZDB_PATH = "ALI1416/phone2region/master/data/phone2region.zdb"
 # 三类数据随程序内置：断网即可用；联网更新为可选增强，只用于补数据新鲜度。
 DISTRICT_VERSION = "2023 年版"          # 民政部《县以上行政区划代码》2023 年版
 DATA_FILES = ("pca-code.json", "banks.json", "phonearea.json")
-OFFLINE_NOTE = ("以上三类数据随程序内置，断网可用；联网更新为可选增强，"
-                "不联网也能生成全部六类号码。")
+OFFLINE_NOTE = ("内置离线数据：三类数据随程序内置，断网即可生成全部六类号码；"
+                "联网更新为可选增强，可随时点「立即更新」刷新，更新失败自动回落内置版本。")
 
 
 # ---- 1.10 界面配色与字体 ----
@@ -197,6 +226,25 @@ LINK_H    = "#0B4A94"    # 链接悬停色
 # 项目仓库地址：主界面底部（水平居中，位于合规声明滚动区上方）与关于窗口展示，
 # 点击调用系统默认浏览器打开
 REPO_URL = "https://github.com/w5456448820/id-number-generator"
+
+# ---- 联网更新 / 离线数据双模总开关 ------------------------------------------
+# 两种模式同时存在，互不排斥：
+#   1) 离线数据：三份 JSON 随程序内置，任何情况下都能生成全部六类号码，断网可用；
+#   2) 联网更新：开启时可在「数据更新」窗口点「立即更新」刷新三类数据，
+#      更新结果持久保存到用户目录，下次启动优先使用；
+# 网络不可达或更新失败时自动回落内置数据，不影响正常使用。
+# 环境变量 ZJH_OFFLINE=1 可强制离线（完全不发起网络请求），=0 强制允许联网。
+NET_UPDATE_ENABLED = True
+
+
+def offline_mode() -> bool:
+    """是否强制离线（默认 False：联网更新可用，断网自动回落内置数据）"""
+    v = os.environ.get("ZJH_OFFLINE", "").strip().lower()
+    if v in ("1", "true", "yes", "on"):
+        return True
+    if v in ("0", "false", "no", "off"):
+        return False
+    return not NET_UPDATE_ENABLED
 
 
 RANDOM_TEXT = "随机"
@@ -344,7 +392,7 @@ def _rmtree(path):
 
 
 def init_runtime_dir():
-    """
+    r"""
     启动时初始化运行时数据目录，并清理上次进程残留：
       1) 优先 程序目录\temp\data；
       2) 程序目录不可写（如放在 Program Files）时退化到
@@ -367,7 +415,39 @@ def init_runtime_dir():
     except Exception:
         pass
     RUNTIME_ROOT, DATA_DIR = root, data
+    init_update_dir()
     return data
+
+
+def init_update_dir():
+    r"""
+    初始化联网更新数据的持久目录（只创建，不清理）：
+      %LOCALAPPDATA%\ZhengJianHaoGenerator\data
+    放不下或不可写时退化到 程序目录\data-upd。
+    """
+    global UPD_DIR
+    base = (os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"))
+    cand = os.path.join(base, APP_NAME, "data")
+    try:
+        os.makedirs(cand, exist_ok=True)
+        UPD_DIR = cand
+        return cand
+    except Exception:
+        pass
+    cand = os.path.join(program_dir(), "data-upd")
+    try:
+        os.makedirs(cand, exist_ok=True)
+        UPD_DIR = cand
+    except Exception:
+        UPD_DIR = ""
+    return UPD_DIR
+
+
+def update_data_dir():
+    """联网更新数据目录（持久，退出不清理）"""
+    if not UPD_DIR:
+        init_update_dir()
+    return UPD_DIR
 
 
 def cleanup_runtime_dir():
@@ -382,7 +462,7 @@ def cleanup_runtime_dir():
 
 
 def user_data_dir():
-    """运行时数据目录（V2.9：程序目录 temp\data，退出自动清理）"""
+    r"""运行时数据目录（V2.9：程序目录 temp\data，退出自动清理）"""
     if not DATA_DIR:
         init_runtime_dir()
     return DATA_DIR
@@ -392,7 +472,13 @@ def user_data_dir():
 
 
 def data_path(name):
-    """数据文件查找顺序：运行时数据目录 -> 打包内置资源 -> 源码目录"""
+    """数据文件查找顺序：联网更新持久目录 -> 运行时数据目录 -> 打包内置资源 -> 源码目录"""
+    try:
+        up = os.path.join(update_data_dir(), name)
+        if os.path.exists(up):
+            return up
+    except Exception:
+        pass
     up = os.path.join(user_data_dir(), name)
     if os.path.exists(up):
         return up
@@ -840,15 +926,33 @@ def create_phone(prov="", city="", isp=""):
 # =============================================================================
 
 
-# ---- 5.1 HTTP 下载与落地 ----
+# ---- 5.1 网络探测 ----
+
+
+def net_available(timeout=2.0):
+    """快速探测数据源是否可达（拿不到网络时立即回落内置数据，避免长时间等待）"""
+    if offline_mode():
+        return False
+    for host in ("raw.githubusercontent.com", "www.mca.gov.cn"):
+        try:
+            with socket.create_connection((host, 443), timeout=timeout):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+# ---- 5.2 HTTP 下载与落地 ----
 
 
 def _http_get(url, timeout=180):
     """带 UA 的 HTTP GET（部分站点会拒绝默认 Python UA）"""
+    if offline_mode():
+        raise RuntimeError("离线模式：本程序被设为不联网，使用程序内置数据")
     req = urllib.request.Request(url, headers={
         "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                        "AppleWebKit/537.36 (KHTML, like Gecko) "
-                       "ZhengJianHaoGenerator/2.9.5"),
+                       "ZhengJianHaoGenerator/3.1"),
         "Accept": "*/*",
         "Accept-Language": "zh-CN,zh;q=0.9",
     })
@@ -875,7 +979,7 @@ def _write_json(target, name, obj):
     return p
 
 
-# ---- 5.2 民政部行政区划页面解析 ----
+# ---- 5.3 民政部行政区划页面解析 ----
 
 
 def _clean_cell(cell):
@@ -951,7 +1055,7 @@ def build_pca_from_mca(html):
     return out
 
 
-# ---- 5.3 银行卡 BIN 加工 ----
+# ---- 5.4 银行卡 BIN 加工 ----
 
 
 def build_banks(bin_csv, name_csv):
@@ -977,7 +1081,7 @@ def build_banks(bin_csv, name_csv):
             "banks": [{"code": k, "name": v["name"], "bins": v["bins"]} for k, v in table.items()]}
 
 
-# ---- 5.4 手机号段加工 ----
+# ---- 5.5 手机号段加工 ----
 
 
 def build_phone(txt):
@@ -1080,14 +1184,15 @@ def build_phone_zdb(raw):
             "data": per}
 
 
-# ---- 5.5 联网更新主流程 ----
+# ---- 5.6 联网更新主流程 ----
 
 
 def do_update(notify=None):
     """
-    联网更新三类数据：
+    联网更新三类数据（内置离线数据始终保留，更新失败自动回落）：
       1) 行政区划：国家民政部官网（官方来源），下载 HTML 后解析为三级结构；
       2) 银行卡 BIN、手机号段：第三方 GitHub 开源库（非官方来源）。
+    更新结果写入持久目录（退出程序不删除，下次启动优先加载）。
     返回 (已更新列表, 失败列表)
     """
     def say(msg):
@@ -1098,7 +1203,18 @@ def do_update(notify=None):
                 pass
 
     done, failed = [], []
-    target = user_data_dir()
+
+    # 强制离线或网络不可达时立即返回，继续使用程序内置数据
+    if offline_mode():
+        say("已启用离线模式：不联网，当前使用程序内置数据")
+        return [], ["离线模式已开启（使用内置数据）"]
+    if not net_available():
+        say("当前无网络或数据源不可达：继续使用程序内置数据")
+        return [], ["网络不可达（已回落内置数据）"]
+
+    target = update_data_dir()
+    if not target:
+        return [], ["更新数据目录不可写（已回落内置数据）"]
 
     # 1) 行政区划：国家民政部官网
     say("正在下载国家民政部行政区划代码…")
@@ -1221,7 +1337,24 @@ except Exception:
 # 外框高度会超出工作区，窗口底部（仓库链接与合规声明）被任务栏压住。
 _FRAME_H = 100                                  # 标题栏 + 边框 + 上下留白预留（物理像素）
 _WORK_H = max(240, _scr_h - 96)                 # 屏幕可用工作区高度（扣任务栏）
-S = min(DPI_SCALE, max(0.80, (_WORK_H - _FRAME_H) / 896.0))
+# V3.1.4：基准窗口由 560x896 加高——身份证照片的全部输入项已从独立弹出窗口
+# 合并进主界面。
+# V3.1.5：这些输入项进一步并入「身份证」卡下半区（见 9.3），不再单独成卡，
+# 基准窗口由 1180 回落到 1160。
+# 收缩分母同步换成新的基准高，整窗仍按屏幕高度等比收缩，常见屏幕可完整显示。
+# V3.1.7：按区域分双栏——左栏「身份证」，右栏「企业类 / 手机号 / 银行卡」。
+# 基准宽 660 -> 1308（左栏 + 16 栏间距 + 右栏），基准高 1124 -> 706
+# （两栏并排后纵向大幅收短，身份证卡与右栏三卡各自包裹内容）。
+# 单栏卡宽仍取 632（= 660 - 28），卡内控件坐标零改动，左右两栏共用同一套列网格。
+BASE_W_REF = 1308
+BASE_H_REF = 706
+CARD_W = 632
+COL_L_X = 14
+COL_R_X = 662                                     # 14 + 632 + 16
+# S 同时受屏幕高、屏幕宽两头约束：加宽后窗口更宽，窄屏上按宽度收缩
+S = min(DPI_SCALE,
+        max(0.80, (_WORK_H - _FRAME_H) / float(BASE_H_REF)),
+        max(0.80, (_scr_w - 96) / float(BASE_W_REF)))
 S = max(0.80, S)
 
 
@@ -1235,12 +1368,15 @@ def FS(size):
     return -max(7, int(round(size * S * 96.0 / 72.0)))
 
 
-WW, WH = sp(560), sp(896)
+# V3.1.6：基准宽度 560 -> 660（界面加宽）。卡片与各满宽控件统一向右延伸 100
+# 基准像素；三列地区网格同步加宽（列宽 108 -> 148、列距 136 -> 176）。
+# V3.1.7：双栏布局，基准宽再 660 -> 1308（见上），S 追加屏幕宽度约束。
+WW, WH = sp(BASE_W_REF), sp(BASE_H_REF)
 # 初始落位：垂直方向不越出工作区底边（V2.9.5）
 _win_x = max(0, (_scr_w - WW) // 2)
 _win_y = max(0, (_WORK_H - WH) // 3)
 _win_y = min(_win_y, max(0, _WORK_H - WH - _FRAME_H))
-window.title("证件号生成器 V2.9.5")
+window.title("证件号生成器 " + APP_VERSION_TAG)
 window.geometry("%dx%d+%d+%d" % (WW, WH, _win_x, _win_y))
 window.resizable(False, False)
 window.configure(bg=BG)
@@ -1285,12 +1421,16 @@ window.option_add("*TCombobox*Listbox.font", (F_UI, FS(9)))
 # ---- 6.4 通用控件工厂 ----
 
 
-def make_card(y, h, accent=PRIMARY):
-    """创建白色卡片：投影层 + 卡片本体 + 左侧强调条"""
-    Frame(window, bg=SHADOW).place(x=sp(14), y=sp(y) + sp(2),
-                                   width=sp(532), height=sp(h))
+def make_card(col, y, h, accent=PRIMARY):
+    """创建白色卡片：投影层 + 卡片本体 + 左侧强调条。
+
+    V3.1.7：col 指定所在栏——"L" 左栏（身份证）、"R" 右栏（企业类 / 手机号 /
+    银行卡）。两栏卡片同宽 CARD_W，卡内控件坐标沿用单栏版，无需逐控件重排。"""
+    cx = COL_L_X if col == "L" else COL_R_X
+    Frame(window, bg=SHADOW).place(x=sp(cx), y=sp(y) + sp(2),
+                                   width=sp(CARD_W), height=sp(h))
     card = Frame(window, bg=CARD, highlightbackground=CARD_BD, highlightthickness=1)
-    card.place(x=sp(14), y=sp(y), width=sp(532), height=sp(h))
+    card.place(x=sp(cx), y=sp(y), width=sp(CARD_W), height=sp(h))
     Frame(card, bg=accent).place(x=0, y=0, width=sp(4), height=sp(h))
     return card
 
@@ -1444,6 +1584,273 @@ def printtext3():
         messagebox.showwarning("生成失败", err)
         return
     EditText2.insert(0.0, num)
+
+
+# ---- 7.3.1 身份证照片（合并自 airob0t/idcardgenerator，GPL-3.0） ----
+
+# 用户在「身份证照片」卡里改过的静态字段，同一次运行内记住，重开程序前免重填。
+# 只记这 5 个「与号码无关」的项；号码 / 性别 / 出生每次都从主界面结果同步。
+_ID_PHOTO_CUSTOM = {}
+
+# V3.1.4：照片输入项并入主界面后使用的固定文案
+PHOTO_PATH_DEFAULT = "（内置默认头像 ico.ico）"
+PHOTO_SEX_AUTO = "自动（由号码反解）"
+
+
+def _valid_idn(v):
+    """18 位身份证号格式校验（不校验校验位是否算对，只保证可绘图）。"""
+    v = (v or "").strip().replace(" ", "").replace("-", "")
+    return len(v) == 18 and v[:17].isdigit() and v[17] in "0123456789Xx"
+
+
+def _idn_derived(idn):
+    """按号码反解 (出生日期 YYYY-MM-DD, 性别)，作为证件照字段的默认值。
+
+    V3.1.6：出生日期 / 性别在界面上只保留一份控件（本卡上半区），证件照分区
+    不再重复设框。上半区仍是「随机」或年月日未选全时，照片字段取本函数反解值；
+    上半区被用户显式指定时以用户指定为准（见 _field_values 与
+    generate_id_photo 的覆盖规则）。
+    """
+    v = (idn or "").strip().replace(" ", "").replace("-", "")
+    if not _valid_idn(v):
+        return "", ""
+    return ("%s-%s-%s" % (v[6:10], v[10:12], v[12:14]),
+            "男" if int(v[16]) % 2 == 1 else "女")
+
+
+def _idphoto_guard():
+    """身份证照片依赖自检：缺 Pillow / idphoto 时给出可操作提示，返回是否可用。"""
+    if idphoto is not None:
+        return True
+    _err = IDPHOTO_IMPORT_ERROR
+    _kind = type(_err).__name__ if _err is not None else "未知"
+    _msg = str(_err) if _err is not None else ""
+    _missing = getattr(_err, "name", "") or ""
+    if _missing.startswith("PIL") or "PIL" in _msg:
+        _tip = ("缺少 Pillow 运行库。\n\n"
+                "· 源码运行：双击 启动.bat，会自动挂载随包附带的离线 pillow，\n"
+                "  不联网、不安装、不改系统环境；\n"
+                "· 或执行一次：%s -m pip install pillow\n"
+                "· 不想装任何环境：用 Releases 里的单文件 exe。" % sys.executable)
+    elif _missing.startswith("idphoto") or "idphoto" in _msg:
+        _tip = ("未找到 idphoto 模块。\n\n"
+                "· 源码运行：确认 idphoto/ 目录与主程序在同一层；\n"
+                "· exe 运行：说明该 exe 打包时漏收了 idphoto，请重新下载\n"
+                "  最新 Release，或反馈给维护者。")
+    else:
+        _tip = ("模块初始化失败，请按下述异常排查：\n"
+                "· 源码运行：优先双击 启动.bat（自动准备离线依赖）；\n"
+                "· exe 运行：请反馈此截图给维护者。")
+    messagebox.showerror(
+        "身份证照片功能不可用",
+        "原因：%s: %s\n\n%s\n\n原始异常：%s" % (_kind, _msg, _tip, repr(_err)))
+    return False
+
+
+def _ui_birth_str():
+    """复用本卡上半区「出生日期」的年 / 月 / 日三框，拼成 YYYY-MM-DD。
+
+    与号码同源，不另设输入框：三段都是数字才算用户显式指定，任一段仍是
+    「随机」或为空时返回空串，交由 _idn_derived 按号码反解。
+    """
+    segs = [(year_var.get() or "").strip(),
+            (month_var.get() or "").strip(),
+            (day_var.get() or "").strip()]
+    if all(s.isdigit() for s in segs):
+        return "%s-%s-%s" % (segs[0], segs[1].zfill(2), segs[2].zfill(2))
+    return ""
+
+
+def _field_values():
+    """读取主界面「身份证」卡的输入项（V3.1.6：相同字段复用，不再重复设框）。
+
+    证件照分区只贡献它独有的字段：姓名 / 民族 / 住址 / 签发机关 / 有效期限。
+    性别与出生日期直接取本卡上半区的「性别」下拉与「出生日期」年月日三框；
+    身份号码取上半区「身份证号码」结果框。上半区选「随机」/ 未选全时留空，
+    由号码反解补齐（见 _idn_derived）。
+    """
+    _sex = (sex_var.get() or "").strip()
+    return {
+        "name": photo_name_var.get().strip(),
+        "sex": _sex if _sex in ("男", "女") else "",
+        "nation": photo_nation_var.get().strip(),
+        "birth": _ui_birth_str(),
+        "addr": photo_addr_var.get().strip(),
+        # V3.1.5：证件照不再单独设身份号码输入框，直接取本卡上方的「身份证号码」
+        # 结果框；photo_idn_var 仅作可编程覆盖入口（界面不显示），非空时优先。
+        "idn": ((photo_idn_var.get().strip()
+                 or (EditText2.get("1.0", END) or "").strip())
+                .replace(" ", "").replace("-", "").replace("\n", "").replace("\r", "")),
+        "org": photo_org_var.get().strip(),
+        "life": photo_life_var.get().strip(),
+    }
+
+
+def _make_id_photo(default_avatar=False):
+    """按主界面「身份证照片」卡当前填写的输入项直接生成证件照（彩色 + 黑白）。
+
+    V3.1.4：原「身份证照片生成设置」弹出窗口取消，头像文件 / 自动抠图 /
+    抠图容差 / 姓名 / 性别 / 民族 / 出生日期 / 住址 / 签发机关 / 有效期限 /
+    身份号码 全部并入主界面卡片，此处只负责取值、校验与调用。
+    V3.1.6：其中性别 / 出生日期 / 身份号码改为复用「身份证」卡上半区控件，
+    证件照分区不再保留同名字段，避免同一份信息两处可改、两处不一致。
+    """
+    if not _idphoto_guard():
+        return
+    fields = _field_values()
+    # 号码留空则取主界面「身份证号码」结果框；两边都还没有时按当前选项补生成，
+    # 保证点「生成图片」一定有号可用（与旧设置窗口的默认关联行为一致）。
+    if not fields["idn"] and not _valid_idn(EditText2.get("1.0", END) or ""):
+        try:
+            _gen(EditText2, printtext3)
+        except Exception:
+            pass
+
+    path = (photo_path_var.get() or "").strip()
+    ap = None if (default_avatar or not path or path.startswith("（")) else path
+    generate_id_photo(avatar_path=ap,
+                      auto_cut=bool(photo_cut_var.get()),
+                      tolerance=int(photo_tol_var.get()),
+                      card_fields=fields)
+
+
+def _pick_avatar():
+    """选择头像图片：直接回填「身份证照片」卡的头像文件框。"""
+    from tkinter import filedialog
+    p = filedialog.askopenfilename(
+        parent=window, title="选择头像照片",
+        filetypes=[("图片文件", "*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff"),
+                   ("所有文件", "*.*")])
+    if p:
+        photo_path_var.set(p)
+
+
+def _clear_avatar():
+    """恢复使用内置默认头像 ico.ico。"""
+    photo_path_var.set(PHOTO_PATH_DEFAULT)
+
+
+
+def _parse_birth(text):
+    """把 1990-01-01 / 19900101 / 1990年1月1日 解析为 (y, m, d)。"""
+    s = (text or "").strip()
+    if not s:
+        return None
+    digits = "".join(c for c in s if c.isdigit())
+    if len(digits) == 8:
+        return digits[:4], digits[4:6], digits[6:8]
+    segs, cur = [], ""
+    for c in s:
+        if c.isdigit():
+            cur += c
+        elif cur:
+            segs.append(cur)
+            cur = ""
+    if cur:
+        segs.append(cur)
+    if len(segs) >= 3:
+        try:
+            return "%04d" % int(segs[0]), "%02d" % int(segs[1]), "%02d" % int(segs[2])
+        except ValueError:
+            return None
+    return None
+
+
+def generate_id_photo(avatar_path=None, auto_cut=True, tolerance=60,
+                      card_fields=None):
+    """用身份证号码卡当前内容生成身份证照片（彩色 + 黑白）。
+
+    V3.1.4：card_fields 由主界面「身份证照片」卡（9.5.1）传入，包含 name / sex / nation / birth /
+    addr / idn / org / life 八个字段，全部可指定；留空项回落到默认值。
+    不传（例如旧调用路径）时行为与 V3.1.1 完全一致。
+
+    V3.1.3：号码是证件信息的唯一真相源——出生日期与性别默认一律由号码反解，
+    不再读主界面年月日 / 性别下拉框的当前值（避免「生成号码后又改下拉框但没
+    重新生成」导致照片与号码自相矛盾）。仅当用户在「身份证照片」卡里手动把这两项
+    改成与号码派生值不同的内容时，才尊重手动覆盖。
+
+    取值优先级：
+      号码     —— 卡片填写 > 主界面结果框（留空即自动取用）
+      出生日期 —— 手动覆盖(≠号码派生值) > 号码内嵌日期
+      性别     —— 手动覆盖(≠号码派生值) > 号码第 17 位奇偶
+      其它     —— 卡片填写 > 内置虚构占位值
+    """
+    f = card_fields or {}
+    raw = (f.get("idn") or (EditText2.get("1.0", END) or "").strip()).strip()
+    idn = raw.replace(" ", "").replace("-", "")
+    if not idn:
+        messagebox.showwarning("生成失败", "请先生成身份证号码，或在「身份证照片」卡填写「身份号码」")
+        return
+    if not _valid_idn(idn):
+        messagebox.showwarning("生成失败",
+                               "身份号码应为 18 位：前 17 位数字，末位为数字或 X")
+        return
+    idn = idn[:17] + idn[17].upper()
+
+    # 先看号码派生出的「默认值」，再比较卡片里是否被用户手动改过。
+    _b_default, _s_default = _idn_derived(idn)
+    y, m, d = _b_default.split("-")
+    sex = _s_default
+
+    pb = _parse_birth(f.get("birth", ""))
+    if pb and "-".join(pb) != _b_default:
+        y, m, d = pb            # 用户在「身份证照片」卡手动改了出生日期
+    fs = f.get("sex", "")
+    if fs in ("男", "女") and fs != _s_default:
+        sex = fs                # 用户在「身份证照片」卡手动改了性别
+
+    card = idphoto.Card()
+    card.name = f.get("name") or "张　三"
+    card.sex = sex
+    card.nation = f.get("nation") or "汉"
+    card.year, card.mon, card.day = y, m, d
+    card.addr = f.get("addr") or "花果山水帘洞示范区测试路 1 号"
+    card.idn = idn
+    card.org = f.get("org") or "大同市公安局"
+    card.life = f.get("life") or "2010.02.03-2025.04.30"
+
+    # 记住用户改过的静态字段，同一次运行内再次生成时免重填
+    for _k in ("name", "nation", "addr", "org", "life"):
+        if f.get(_k):
+            _ID_PHOTO_CUSTOM[_k] = f[_k]
+
+    out_dir = os.path.join(program_dir(), "output")
+    try:
+        saved, info = idphoto.save_card_images(
+            card, out_dir, avatar_path=avatar_path, auto_cut=auto_cut,
+            tolerance=tolerance, return_info=True)
+    except Exception as e:
+        messagebox.showerror("生成失败", "身份证照片生成失败：%s" % e)
+        return
+    _open_path(out_dir)
+    extra = ""
+    if info.get("transparent_ratio") is not None:
+        extra = "\n抠图：背景去除 %.1f%%，容差 %s" % (
+            info["transparent_ratio"] * 100, info.get("tolerance_used", tolerance))
+    if info.get("note"):
+        extra += "\n%s" % info["note"]
+    summary = ("\n\n本次证件信息：\n"
+               "姓名 %s · 性别 %s · 民族 %s · 出生 %s-%s-%s\n"
+               "住址 %s\n号码 %s\n签发机关 %s · 有效期限 %s"
+               % (card.name, card.sex, card.nation, card.year, card.mon, card.day,
+                  card.addr, card.idn, card.org, card.life))
+    messagebox.showinfo(
+        "生成成功",
+        "已生成身份证照片（彩色 + 黑白）：\n\n%s\n%s%s\n仅为测试脱敏演示，非真实证件。"
+        % ("\n".join(saved), extra, summary))
+
+
+def _open_path(path):
+    """在文件管理器中打开目录（失败时静默忽略）"""
+    try:
+        if sys.platform.startswith("win"):
+            os.startfile(path)  # noqa: W4901
+        elif sys.platform.startswith("darwin"):
+            subprocess.Popen(["open", path])
+        else:
+            subprocess.Popen(["xdg-open", path])
+    except Exception:
+        pass
 
 
 # ---- 7.4 手机号与银行卡号生成 ----
@@ -2018,6 +2425,9 @@ def reset_all():
     card_type_var.set(RANDOM_TEXT)
     bank_hint_var.set(BANK_HINT_DEFAULT)
     bank_hint.configure(fg=SUB)
+    # V3.1.4：照片卡的「身份号码」跟随主界面结果框清空；头像 / 姓名 / 住址等
+    # 静态项保留（与旧设置窗口的「同次运行内记住」行为一致）
+    photo_idn_var.set("")
     refresh_area()
 
 
@@ -2088,6 +2498,12 @@ def bundled_date(name):
 def runtime_file(name):
     """运行时（联网更新后）的数据文件路径，未更新过则为空串"""
     try:
+        p = os.path.join(update_data_dir(), name)
+        if os.path.exists(p):
+            return p
+    except Exception:
+        pass
+    try:
         p = os.path.join(user_data_dir(), name)
     except Exception:
         return ""
@@ -2145,23 +2561,30 @@ def seg_total_all():
 
 
 def offline_baseline_note():
-    """内置离线数据的一致性说明（数据窗口与关于窗口共用）"""
+    """数据生效说明（数据窗口与关于窗口共用）"""
     dates = tuple(current_date(n) for n in DATA_FILES)
-    changed = [n for n in DATA_FILES if data_status(n) == "已更新"]
-    if changed:
-        return ("当前生效：本机联网更新的数据（区划 %s、银行 %s、号段 %s），"
-                "与内置版本存在差异，按本机更新数据生效。" % dates)
-    return ("当前生效：内置数据（区划 %s、银行 %s、号段 %s）；"
-            "与联网更新版本比对：一致，无需更新即可使用。" % dates)
+    if [n for n in DATA_FILES if runtime_file(n)]:
+        if "已更新" in [data_status(n) for n in DATA_FILES]:
+            tail = "与内置版本存在差异，按本机更新数据生效"
+        else:
+            tail = "与内置版本逐项一致"
+        return ("当前生效：本机联网更新的数据（区划 %s、银行 %s、号段 %s），%s。"
+                % (dates + (tail,)))
+    return ("当前生效：程序内置数据（区划 %s、银行 %s、号段 %s）；"
+            "联网更新为可选增强，断网直接使用内置版本。" % dates)
 
 
 def baseline_status_text():
-    """整体一致性状态（关于窗口用）"""
+    """整体数据状态（关于窗口用）"""
     sts = [data_status(n) for n in DATA_FILES]
     if "已更新" in sts:
         return "本机联网更新数据与内置版本存在差异，当前按更新数据生效。"
-    return "内置数据与本机联网更新后的版本已比对一致（地区 31 省 / 342 市 / %d 个区县、"\
-           "银行 %d 家 / %d 个 BIN、号段 %d 个）。" % (
+    if "一致" in sts:
+        return "内置数据与本机联网更新后的版本已比对一致（地区 31 省 / 342 市 / %d 个区县、"\
+               "银行 %d 家 / %d 个 BIN、号段 %d 个）。" % (
+                   len(ALL_DISTRICT_CODES), len(BANKS), bins_total_all(), seg_total_all())
+    return "当前使用程序内置数据（地区 31 省 / 342 市 / %d 个区县、银行 %d 家 / %d 个 BIN、"\
+           "号段 %d 个）；联网更新为可选增强，随时可在「数据更新」中刷新。" % (
                len(ALL_DISTRICT_CODES), len(BANKS), bins_total_all(), seg_total_all())
 
 
@@ -2171,7 +2594,7 @@ def baseline_status_text():
 def data_manager():
     """数据来源窗口：展示来源性质、记录数、内置数据版本日期与离线可用性"""
     win = Toplevel(window)
-    win.title("数据来源与内置离线数据")
+    win.title("数据来源与联网更新")
     win.configure(bg=BG)
     win.resizable(False, False)
     win.transient(window)
@@ -2181,7 +2604,7 @@ def data_manager():
                                   window.winfo_rootx() + sp(24),
                                   window.winfo_rooty() + sp(70)))
 
-    Label(win, text="数据来源与内置离线数据", font=(F_UI, FS(12), "bold"),
+    Label(win, text="数据来源与联网更新", font=(F_UI, FS(12), "bold"),
           bg=BG, fg=TXT).place(x=sp(16), y=sp(12))
     Label(win, text="行政区划取国家民政部官网（官方来源）；手机号段与银行卡 BIN 为第三方开源库"
                     "（非官方来源），仅供参考。",
@@ -2191,7 +2614,7 @@ def data_manager():
     frame = Frame(win, bg=CARD, highlightbackground=CARD_BD, highlightthickness=1)
     frame.place(x=sp(16), y=sp(64), width=sp(588), height=sp(146))
 
-    cols = ((14, "数据类别"), (92, "来源名称"), (266, "性质"), (318, "记录数"), (502, "内置版本日期"))
+    cols = ((14, "数据类别"), (92, "来源名称"), (266, "性质"), (318, "记录数"), (502, "生效版本日期"))
     for cx, ct in cols:
         Label(frame, text=ct, font=(F_UI, FS(8), "bold"), bg=CARD, fg=SUB
               ).place(x=sp(cx), y=sp(8))
@@ -2229,12 +2652,12 @@ def data_manager():
                 "%d 省 / %d 市 / %d 区县" % (len(PROVINCES),
                                              sum(len(cs) for _c, _n, cs in PROVINCES),
                                              len(ALL_DISTRICT_CODES)),
-                bundled_date("pca-code.json"))
+                current_date("pca-code.json"))
         add_row(1, "银行卡 BIN", "GitHub · conf2t/bcbc", False,
                 "%d 家 / %d 个 BIN" % (len(BANKS), bins_total_all()),
-                bundled_date("banks.json"))
+                current_date("banks.json"))
         add_row(2, "手机号段", "GitHub · ALI1416/phone2region", False,
-                "%d 个号段" % seg_total_all(), bundled_date("phonearea.json"))
+                "%d 个号段" % seg_total_all(), current_date("phonearea.json"))
 
     rebuild_rows()
 
@@ -2250,15 +2673,34 @@ def data_manager():
                      wraplength=sp(560))
     base_lbl.place(x=sp(12), y=sp(46), width=sp(560), height=sp(32))
 
-    st_var = StringVar(value="更新结果写入程序目录下的临时数据目录，退出程序时自动清理，不改动程序本体。")
+    def mode_note():
+        """数据窗口状态说明：强制离线 / 已联网更新 / 内置数据待更新 三种口径"""
+        if offline_mode():
+            return ("离线模式（已强制关闭联网）：三类数据全部使用程序内置版本，"
+                    "断网可用，不发起任何网络请求。")
+        if [n for n in DATA_FILES if runtime_file(n)]:
+            if "已更新" in [data_status(n) for n in DATA_FILES]:
+                tail = "与内置版本存在差异，按本机更新数据生效"
+            else:
+                tail = "与内置版本一致"
+            return ("联网更新模式：当前生效的是本机联网更新的数据（已持久保存，"
+                    "下次启动仍优先使用，%s）；点「恢复内置数据」可回到内置版本。" % tail)
+        return ("联网更新 + 内置离线双模：当前生效的是程序内置数据；点「立即更新」"
+                "可联网刷新三类数据，无网络或更新失败自动回落内置数据。")
+
+    st_var = StringVar(value=mode_note())
     st = Label(win, textvariable=st_var, font=(F_UI, FS(8)), bg=BG, fg=SUB,
                justify="left", anchor="w", wraplength=sp(586))
-    st.place(x=sp(18), y=sp(308), width=sp(586), height=sp(40))
+    st.place(x=sp(18), y=sp(304), width=sp(586), height=sp(46))
 
-    upd_btn = flat_btn(win, "立即更新", None, 16, 356, 118, 34)
+    upd_btn = flat_btn(win, "离线状态" if offline_mode() else "立即更新",
+                       None, 16, 356, 100, 34)
+    rst_btn = flat_btn(win, "恢复内置数据", None, 122, 356, 120, 34,
+                       bg=HDR_BTN, hover=HDR_BTN_H)
     flat_btn(win, "打开数据目录",
-             lambda: os.startfile(user_data_dir()) if os.path.isdir(user_data_dir()) else None,
-             142, 356, 126, 34, bg=HDR_BTN, hover=HDR_BTN_H)
+             lambda: os.startfile(update_data_dir())
+             if os.path.isdir(update_data_dir()) else None,
+             248, 356, 120, 34, bg=HDR_BTN, hover=HDR_BTN_H)
     flat_btn(win, "关 闭", win.destroy, 500, 356, 96, 34, bg="#8A9AAB", hover="#768697")
 
     def do_update_click():
@@ -2303,7 +2745,12 @@ def data_manager():
                 if failed:
                     parts.append("失败：" + "；".join(failed))
                 st_var.set("  ".join(parts) if parts else "没有可更新的数据")
-                st.configure(fg=(DANGER if failed else SUCCESS))
+                st.configure(fg=(DANGER if (failed and not done) else
+                                 ("#B9770E" if failed else SUCCESS)))
+                try:
+                    st_var.set(st_var.get() + "  " + mode_note())
+                except Exception:
+                    pass
                 try:
                     upd_btn.configure(bg=PRIMARY)
                     upd_btn.bind("<Button-1>", lambda e: do_update_click())
@@ -2315,10 +2762,71 @@ def data_manager():
             except Exception:
                 pass
 
+        if offline_mode():
+            st.configure(fg="#B9770E")
+            st_var.set("离线模式：不联网，三类数据均用程序内置版本，"
+                       "断网即可完整生成六类号码。")
+            try:
+                upd_btn.configure(bg=PRIMARY)
+                upd_btn.bind("<Button-1>", lambda e: do_update_click())
+            except Exception:
+                pass
+            return
+        if not net_available():
+            st.configure(fg="#B9770E")
+            st_var.set("当前无网络或数据源不可达：已自动使用程序内置数据，"
+                       "联网后可再点「立即更新」。")
+            try:
+                upd_btn.configure(bg=PRIMARY)
+                upd_btn.bind("<Button-1>", lambda e: do_update_click())
+            except Exception:
+                pass
+            return
         threading.Thread(target=worker, daemon=True).start()
 
+    def do_restore():
+        """恢复内置数据：删除本机联网更新文件并重新加载内置版本"""
+        if not messagebox.askyesno(
+                "恢复内置数据",
+                "将删除本机联网更新的三类数据文件，回到随程序内置版本。\n"
+                "内置数据不受影响，之后仍可重新联网更新。是否继续？",
+                parent=win):
+            return
+        removed = restore_bundled_data()
+        apply_data_reload()
+        rebuild_rows()
+        try:
+            base_lbl.configure(text=offline_baseline_note(), fg=SUCCESS)
+        except Exception:
+            pass
+        if removed:
+            st.configure(fg=SUCCESS)
+            st_var.set("已恢复内置数据（清理 %d 个更新文件）；当前生效：程序内置版本。"
+                       % len(removed))
+        else:
+            st.configure(fg=SUB)
+            st_var.set("当前已是程序内置数据，无需恢复。")
+
     upd_btn.bind("<Button-1>", lambda e: do_update_click())
+    rst_btn.bind("<Button-1>", lambda e: do_restore())
     return win
+
+
+def restore_bundled_data():
+    """清理本机联网更新的数据文件，回到随程序内置版本；返回被清理的文件名列表"""
+    removed = []
+    for base in (update_data_dir(), user_data_dir()):
+        if not base:
+            continue
+        for n in DATA_FILES:
+            p = os.path.join(base, n)
+            if os.path.exists(p):
+                try:
+                    os.remove(p)
+                    removed.append(n)
+                except Exception:
+                    pass
+    return removed
 
 
 def apply_data_reload():
@@ -2355,23 +2863,81 @@ def about_text():
     dist_n = len(ALL_DISTRICT_CODES)
     bank_n, bin_n, seg_n = len(BANKS), bins_total_all(), seg_total_all()
     bd, pd = bundled_date("banks.json"), bundled_date("phonearea.json")
-    return f"""证件号生成器 V2.9.5
+    return f"""证件号生成器 {APP_VERSION_TAG}
 
 【用途】
 生成统一社会信用代码、营业执照注册号、组织机构代码、居民身份证号、手机号、
 银行卡号这六类“格式合法”的随机号码，用于软件测试、系统联调、数据脱敏演示。
 所有号码均为随机虚构，不代表任何真实主体或真实账户。
 
-【内置离线数据】
-三类数据（行政区划 / 银行卡 BIN / 手机号段）随程序内置，断网可用；联网更新为
-可选增强，不联网也能生成全部六类号码。本版内置基线：
+【联网更新 + 内置离线双模】
+三类数据（行政区划 / 银行卡 BIN / 手机号段）随程序内置，断网即可生成全部六类
+号码；联网更新为可选增强。本版内置基线：
    · 行政区划：民政部官网（官方），{prov_n} 省 / {city_n} 市 / {dist_n} 个区县，
      内置版本 {DISTRICT_VERSION}；
    · 银行卡 BIN：第三方（非官方），{bank_n} 家银行 / {bin_n} 个 BIN，内置版本 {bd}；
    · 手机号段：第三方（非官方），{seg_n} 个号段，内置版本 {pd}。
-内置数据与本机联网更新后的版本已比对一致（省市区三级结构、银行 BIN、号段逐项相
-同），无需联网更新即可完整使用；未联网的电脑可把程序连同三份内置数据一起拷走
-直接运行。
+加载优先级：本机联网更新数据 > 程序内置数据。联网更新的文件写入
+%LOCALAPPDATA%\\ZhengJianHaoGenerator\\data，退出程序不清除，下次启动优先使用；
+无网络、数据源不可达或更新失败时自动回落内置版本，不影响正常生成。数据更新窗口
+可点「恢复内置数据」一键回到内置版本；环境变量 ZJH_OFFLINE=0 强制允许联网、
+=1 强制离线，缺省为允许联网。
+
+【界面调整：照片输入项并入身份证卡】
+原「身份证照片设置」弹出窗口的全部输入项——头像文件、自动抠图、抠图容差、
+姓名、性别、民族、出生日期、住址、签发机关、有效期限——已统一并入主界面
+「身份证」卡片的下半区（同卡两区，中间一条分区线），不再弹出独立窗口，也不再
+单独占一张卡，主界面仍是五张卡。要点：① 卡内上半区是地区 / 出生日期 / 性别与
+身份证号码结果，下半区是证件照字段，共用同一标签列与右缘；② 头像框点击即可
+选图，「默认」还原内置头像；③ 证件照身份号码不再单独设框，直接取本卡上方
+「身份证号码」结果，无号时自动补生成；④ 原来橙色「身份证图片」按钮取消，出图
+入口改为分区内「默认头像直接生成 / 生成图片」两个按钮；⑤ 窗口基准高度按 1124
+收口，底部链接与合规声明位置同步下移（V3.1.6 已把性别 / 出生日期也改为复用
+上半区控件，详见下一节）。
+
+【V3.1.7 更新】
+1. 联网更新与离线数据并存：取消旧版硬编码的“完全离线”，改为默认允许联网更新、
+   断网自动回落内置数据；三份数据仍随程序内置，任何情况下都能生成全部六类号码；
+2. 联网更新结果持久化：更新文件改写入 %LOCALAPPDATA%\ZhengJianHaoGenerator\data
+   （旧版写临时目录并在退出时清理，导致每次启动都要重下），退出不清除，下次启动
+   优先加载；临时目录仍只放运行时中间文件；
+3. 网络可达预探测：点「立即更新」前先探测数据源端口连通性，无网络或数据源不可达
+   时直接提示并继续使用内置数据，不再长时间卡在等待；
+4. 数据窗口新增「恢复内置数据」按钮，一键清理本机更新文件并重新加载内置版本；
+5. 数据窗口的生效日期与状态说明按当前实际生效数据展示（内置 / 已联网更新 / 已强
+   制离线三种口径），不再固定显示内置基线；
+6. 环境变量口径调整：ZJH_OFFLINE=1 强制离线、=0 强制允许联网，缺省为允许联网；
+7. 界面改为左右双栏：左栏身份证卡（号码 + 证件照两区），右栏自上而下为企业类、
+   手机号、银行卡三卡，窗口基准宽度 660 → 1308，底部链接与合规声明同步下移。
+
+【V3.1.6 更新】
+1. 版本号统一：窗口标题栏、顶部标题栏版本标签、关于窗口与本说明全部引用同一处
+   常量 APP_VERSION（当前 3.1.6），exe / spec / README 同名同号，不再出现「界面
+   显示 V3.1、构建产物 3.1.1、源码注释 V3.1.5」三轨并存的情况；
+2. 版本递增规则：此后每次调整（界面 / 功能 / 文案 / 数据）都递增一次补丁号，
+   只改 APP_VERSION 一处即可全程序同步，exe 文件名随之变化，便于区分历史构建；
+3. 相同字段复用：证件照分区的「性别」「出生日期」不再重复设框，直接复用本卡上
+   半区的性别下拉与出生日期年月日三框。上半区仍是「随机」或年月日未选全时，照
+   片字段按号码反解；上半区被明确指定时以指定值覆盖，两处不会再各说各话；
+4. 界面加宽：基准宽度 560 → 660，卡片宽与各满宽控件同步右扩，三列地区网格列宽
+   108 → 148、列距 136 → 176，姓名 / 民族、签发机关 / 有效期限等并排字段不再
+   挤在一列，长文案与多选框（自动抠图）也不再压边；
+5. 证件照分区行数由 7 行收到 6 行（删去重复的性别 / 出生日期行），行距由 sp(30)
+   放宽到 sp(36)，卡片高度不变。
+
+【V3.1 更新】
+1. 版本号同步为 3.1，界面标题、标题栏、窗口标题栏与本说明一并更新；
+2. 身份证照片新增设置窗口：可选头像、自动抠图开关、抠图容差滑块与实时预览；
+3. 自动抠图改为纯 Pillow 实现，不再依赖 opencv-python / numpy；修正头像贴入
+   位置为 (1500, 690)，左侧姓名、住址与公民身份号码不再被遮挡；
+4. 默认开启离线模式：不发起任何联网请求，三份数据全部使用程序内置版本
+   （V3.1.7 起改为默认允许联网更新、断网自动回落内置数据）；
+   另附离线启动器 启动.bat 与随包离线 pillow 库（不下载、不自动装包）；
+5. 照片设置窗口新增「证件信息」区：姓名 / 性别 / 民族 / 出生日期 / 住址 /
+   身份号码 / 签发机关 / 有效期限 全部可直接填写，不再需要改代码；
+6. 证件信息默认关联主界面生成的证件号码：出生日期与性别一律由号码反解，
+   主界面未生成号码时自动补生成并写回结果框，改号码会同步刷新，
+   成功提示回显本次实际使用的字段。
 
 【V2.9.5 更新】
 1. 版本号同步为 2.9.5，界面标题、标题栏、关于窗口与本说明一并更新；
@@ -2475,9 +3041,10 @@ def about_text():
    GitHub 开源库 ALI1416/phone2region
 
 【使用说明】
-1. 三类数据已随程序内置，离线即可用；顶部“数据更新”是可选的联网增强，用于
-   刷新数据新鲜度，更新结果显示各类数据的来源性质、来源名称与版本日期；更新
-   结果写入运行时临时目录，下载完成后立即生效，退出程序自动清理；
+1. 三类数据已随程序内置，断网即可用；顶部“数据更新”为可选联网增强，用于刷新
+   数据新鲜度，更新结果显示各类数据来源性质、名称与版本日期；更新结果写入
+   %LOCALAPPDATA%\ZhengJianHaoGenerator\data 并持久保存（下次启动优先使用），
+   下载完成后立即生效；无网络或更新失败自动回落内置数据，也可一键“恢复内置数据”；
 2. 银行卡“银行”框可直接输入：输入即过滤候选，回车选中首个匹配项，点击下拉
    箭头或候选行也可选择；“随机”表示不限银行；
 3. 出生日期支持直接输入 19900101、1990-1-1、1990年1月1日等整串格式，留空
@@ -2577,13 +3144,13 @@ hdr = Frame(window, bg=PRIMARY)
 hdr.place(x=0, y=0, width=WW, height=sp(80))
 Label(hdr, text="证件号生成器", font=(F_UI, FS(15), "bold"),
       bg=PRIMARY, fg="#FFFFFF").place(x=sp(20), y=sp(12))
-Label(hdr, text="V2.9.5", font=(F_UI, FS(9), "bold"),
+Label(hdr, text=APP_VERSION_TAG, font=(F_UI, FS(9), "bold"),
       bg=PRIMARY, fg="#9FC3F0").place(x=sp(150), y=sp(25))
 Label(hdr, text="信用代码 · 营业执照 · 身份证 · 手机号 · 银行卡",
       font=(F_UI, FS(8)), bg=PRIMARY, fg="#C9DDF7").place(x=sp(22), y=sp(49))
 
 # ---- 9.2 企业类号码卡片（地区 + 三类号码） ----
-cardBiz = make_card(84, 200)
+cardBiz = make_card("R", 84, 200)
 card_title(cardBiz, "企业类号码", "三类号码共用下方地区")
 
 hyphen_var = BooleanVar(value=True)
@@ -2615,61 +3182,72 @@ bcity_var = StringVar(value=RANDOM_TEXT)
 bdist_var = StringVar(value=RANDOM_TEXT)
 
 # V2.9.2：企业卡地区行与身份证卡地区行采用同一列网格——标签列 x=sp(16)、
-# 控件列 x=sp(80)/sp(216)/sp(356)、列宽统一 sp(108)，单位字紧跟各自框右侧
+# 控件列 x=sp(80)/sp(256)/sp(432)、列宽统一 sp(148)，单位字紧跟各自框右侧（V3.1.6 加宽）
 spread_label(cardBiz, "地区", 16, 47, 52, size=9)
 bprov_box = make_combo(cardBiz, bprov_var,
-                       [RANDOM_TEXT] + [name for _, name, _ in PROVINCES], 80, 32, 108)
+                       [RANDOM_TEXT] + [name for _, name, _ in PROVINCES], 80, 32, 148)
 Label(cardBiz, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(192), y=sp(47), anchor="w")
-bcity_box = make_combo(cardBiz, bcity_var, [RANDOM_TEXT], 216, 32, 108)
+      ).place(x=sp(232), y=sp(47), anchor="w")
+bcity_box = make_combo(cardBiz, bcity_var, [RANDOM_TEXT], 256, 32, 148)
 Label(cardBiz, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(328), y=sp(47), anchor="w")
-bdist_box = make_combo(cardBiz, bdist_var, [RANDOM_TEXT], 356, 32, 108)
+      ).place(x=sp(408), y=sp(47), anchor="w")
+bdist_box = make_combo(cardBiz, bdist_var, [RANDOM_TEXT], 432, 32, 148)
 Label(cardBiz, text="区", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(468), y=sp(47), anchor="w")
+      ).place(x=sp(584), y=sp(47), anchor="w")
 
-Frame(cardBiz, bg=CARD_BD).place(x=sp(16), y=sp(70), width=sp(500), height=1)
+Frame(cardBiz, bg=CARD_BD).place(x=sp(16), y=sp(70), width=sp(CARD_W - 60), height=1)
 
 # 三个长字段名进标签列并「首尾分散对齐」：首字左缘 sp(16)、末字右缘 sp(104)，
-# 缺口均分到字间距；输入框列 / 按钮列沿用三列网格（左缘 sp(116)、右缘 sp(388)、按钮 sp(398)）
+# 缺口均分到字间距；输入框列 / 按钮列沿用三列网格（左缘 sp(116)、右缘 sp(488)、按钮 sp(498)）
 spread_label(cardBiz, "统一社会信用代码", 16, 96, 88, size=8)
-EditText = out_box(cardBiz, 116, 80, 272, 32, right=388)
+EditText = out_box(cardBiz, 116, 80, 272, 32, right=488)
 
 spread_label(cardBiz, "营业执照注册号", 16, 136, 88, size=8)
-EditText3 = out_box(cardBiz, 116, 120, 272, 32, right=388)
+EditText3 = out_box(cardBiz, 116, 120, 272, 32, right=488)
 
 spread_label(cardBiz, "组织机构代码", 16, 176, 88, size=8)
-EditText1 = out_box(cardBiz, 116, 160, 272, 32, right=388)
+EditText1 = out_box(cardBiz, 116, 160, 272, 32, right=488)
 
 
 # ---- 9.3 身份证号码卡片（地区 + 出生日期 + 性别 → 号码输出） ----
-card3 = make_card(290, 212)
+# V3.1.5：原独立的「身份证照片」卡取消，其输入项全部并入本卡下半区，
+# 卡片高度 212 -> 472，同一张卡内上为号码三要素、下为证件照字段。
+card3 = make_card("L", 84, 552)
 # 卡片小标题只作分区标识，不占用三列网格；字段名统一进标签列
-card_title(card3, "身份证", "18 位 · GB 11643-1999，含校验位")
+card_title(card3, "身份证", "18 位 · GB 11643-1999 · 证件照彩色 + 黑白 → output\\")
+
+
+def _photo_entry(parent, var, x, y, w, h=26, mono=False):
+    """证件照区域的输入框：白底细边，与弹窗版 _field 同款外观。"""
+    e = Entry(parent, textvariable=var,
+              font=((F_MONO if mono else F_UI), FS(9)),
+              bg="#FFFFFF", fg=TXT, relief="groove", bd=1)
+    e.place(x=sp(x), y=sp(y), width=sp(w), height=sp(h))
+    return e
 # V2.9.2：本卡统一为「输入在上、输出在下」—— 地区 / 出生日期 / 性别三行输入在上，
 # 身份证号码结果行置于末行（y=sp(152)），与其余卡片保持同一字段顺序。
-# 三列网格：标签列 x=sp(16)、输入框列 x=sp(116) 右边缘 sp(388)、按钮列 x=sp(398) 宽 sp(120)
+# 三列网格：标签列 x=sp(16)、输入框列 x=sp(116) 右边缘 sp(488)、按钮列 x=sp(498) 宽 sp(120)
 prov_var = StringVar(value=RANDOM_TEXT)
 city_var = StringVar(value=RANDOM_TEXT)
 dist_var = StringVar(value=RANDOM_TEXT)
 # V2.9.1：身份证区改为「地区 / 出生日期 / 性别」三行，三行共用同一列网格：
-# 标签列 x=sp(16)；控件列 x=sp(74)/sp(210)/sp(350)，列宽统一 sp(108)，
+# 标签列 x=sp(16)；控件列 x=sp(80)/sp(256)/sp(432)，列宽统一 sp(148)，
 # 单位字（省 / 市 / 区、年 / 月 / 日）紧跟各自输入框右侧、末列单位字右缘收在 sp(482)。
 # 三行首列输入框左缘（sp(74)）、各列框坐标与末列输入框右缘（sp(458)）逐行对齐，
 # 形成「标签列 + 三列控件」的分散对齐版式；性别独立成行，输入框与首列严格同宽同坐标。
 spread_label(card3, "地区", 16, 46, 52, size=9)
 prov_box = make_combo(card3, prov_var,
-                      [RANDOM_TEXT] + [name for _, name, _ in PROVINCES], 80, 32, 108)
+                      [RANDOM_TEXT] + [name for _, name, _ in PROVINCES], 80, 32, 148)
 Label(card3, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(192), y=sp(46), anchor="w")
-city_box = make_combo(card3, city_var, [RANDOM_TEXT], 216, 32, 108)
+      ).place(x=sp(232), y=sp(46), anchor="w")
+city_box = make_combo(card3, city_var, [RANDOM_TEXT], 256, 32, 148)
 Label(card3, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(328), y=sp(46), anchor="w")
-dist_box = make_combo(card3, dist_var, [RANDOM_TEXT], 356, 32, 108)
+      ).place(x=sp(408), y=sp(46), anchor="w")
+dist_box = make_combo(card3, dist_var, [RANDOM_TEXT], 432, 32, 148)
 Label(card3, text="区", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(468), y=sp(46), anchor="w")
+      ).place(x=sp(584), y=sp(46), anchor="w")
 
-# 出生日期行：标签与控件列完全沿用地区行的列坐标（74 / 210 / 350，宽 sp(108)），
+# 出生日期行：标签与控件列完全沿用地区行的列坐标（80 / 256 / 432，宽 sp(148)），
 # 年 / 月 / 日 单位字与地区行的省 / 市 / 区 逐列对齐；三个框均保留手输与整串日期拆分能力
 spread_label(card3, "出生日期", 16, 82, 52, size=9)
 year_var = StringVar(value=RANDOM_TEXT)
@@ -2677,104 +3255,208 @@ month_var = StringVar(value=RANDOM_TEXT)
 day_var = StringVar(value=RANDOM_TEXT)
 year_box = make_combo(card3, year_var,
                       [RANDOM_TEXT] + [str(y) for y in range(YEAR_MAX, YEAR_MIN - 1, -1)],
-                      80, 68, 108, readonly=False)
+                      80, 68, 148, readonly=False)
 Label(card3, text="年", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(192), y=sp(82), anchor="w")
+      ).place(x=sp(232), y=sp(82), anchor="w")
 month_box = make_combo(card3, month_var,
                        [RANDOM_TEXT] + ["%02d" % m for m in range(1, 13)],
-                       216, 68, 108, readonly=False)
+                       256, 68, 148, readonly=False)
 Label(card3, text="月", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(328), y=sp(82), anchor="w")
+      ).place(x=sp(408), y=sp(82), anchor="w")
 day_box = make_combo(card3, day_var,
                      [RANDOM_TEXT] + ["%02d" % d for d in range(1, 32)],
-                     356, 68, 108, readonly=False)
+                     432, 68, 148, readonly=False)
 Label(card3, text="日", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(468), y=sp(82), anchor="w")
+      ).place(x=sp(584), y=sp(82), anchor="w")
 
-# 性别行：单独一行，标签进标签列、输入框占首列（x=sp(80)、宽 sp(108)），
+# 性别行：单独一行，标签进标签列、输入框占首列（x=sp(80)、宽 sp(148)），
 # 与地区 / 出生日期两行首列输入框左缘、右缘逐像素对齐
 spread_label(card3, "性别", 16, 118, 52, size=9)
 sex_var = StringVar(value=RANDOM_TEXT)
-sex_box = make_combo(card3, sex_var, [RANDOM_TEXT, "男", "女"], 80, 104, 108)
+sex_box = make_combo(card3, sex_var, [RANDOM_TEXT, "男", "女"], 80, 104, 148)
 
 # 输出行置于末行：分隔线 → 字段名 → 结果框（右侧同一列挂「生 成」按钮）
-Frame(card3, bg=CARD_BD).place(x=sp(16), y=sp(140), width=sp(500), height=1)
+Frame(card3, bg=CARD_BD).place(x=sp(16), y=sp(140), width=sp(BASE_W_REF - 60), height=1)
 spread_label(card3, "身份证号码", 16, 168, 52, size=8)
-EditText2 = out_box(card3, 116, 152, 272, 32, right=388)
+EditText2 = out_box(card3, 116, 152, 272, 32, right=488)
 
 id_hint_var = StringVar(value=ID_HINT_DEFAULT)
 id_hint = Label(card3, textvariable=id_hint_var, font=(F_UI, FS(7)), bg=CARD, fg=SUB)
-id_hint.place(x=sp(16), y=sp(190))
+id_hint.place(x=sp(16), y=sp(186))
+
+# ---- 证件照输入区（V3.1.6：原独立「身份证照片」卡并入本卡，与号码共用一张卡） ----
+# 分区线 y=sp(200)：线上是号码三要素 + 号码结果，线下是证件照字段；
+# 两区共用同一标签列（x=sp(16)）与同一右缘（sp(618)），视觉上仍是一张卡。
+# 行距 sp(36)、控件高 sp(26)，与五张卡的字段节奏一致。
+# V3.1.6 字段复用：性别、出生日期不再重复设框，直接复用本卡上半区的「性别」
+# 下拉与「出生日期」年月日三框（见 _field_values）；分区内只保留证件照独有的
+# 姓名 / 民族 / 住址 / 签发机关 / 有效期限，行数由 7 行收到 6 行，行距放宽。
+Frame(card3, bg=CARD_BD).place(x=sp(16), y=sp(200), width=sp(BASE_W_REF - 60), height=1)
+
+# 行 1：头像文件（点路径框或「选择图片…」均可选图）+「默认」还原内置头像 + 自动抠图
+photo_path_var = StringVar(value=PHOTO_PATH_DEFAULT)
+spread_label(card3, "头像", 16, 226, 52, size=9)
+photo_path_lbl = Label(card3, textvariable=photo_path_var, font=(F_UI, FS(8)),
+                       bg="#F4F7FA", fg=SUB, anchor="w", relief="groove", bd=1,
+                       padx=sp(4), cursor="hand2")
+photo_path_lbl.place(x=sp(76), y=sp(222), width=sp(236), height=sp(26))
+photo_path_lbl.bind("<Button-1>", lambda e: _pick_avatar())
+flat_btn(card3, "选择图片…", _pick_avatar, 318, 222, 110, 26,
+         bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
+flat_btn(card3, "默认", _clear_avatar, 434, 222, 60, 26,
+         bg="#8A9AAB", hover="#768697", font=(F_UI, FS(8)))
+photo_cut_var = IntVar(value=1)
+Checkbutton(card3, text="自动抠图", variable=photo_cut_var,
+            font=(F_UI, FS(8), "bold"), bg=CARD, activebackground=CARD,
+            fg="#000000", anchor="w", bd=0,
+            highlightthickness=0).place(x=sp(502), y=sp(221),
+                                        width=sp(116), height=sp(26))
+
+# 行 2：抠图容差（纯色背景证件照才需要，越大抠得越狠）
+photo_tol_var = IntVar(value=60)
+spread_label(card3, "容差", 16, 282, 52, size=9)
+# showvalue 关闭：Tk 的 Scale 数值默认压在滑槽上，与滑块手柄打架，改由右侧标签显示
+photo_tol_scale = Scale(card3, from_=10, to=150, orient=HORIZONTAL,
+                        variable=photo_tol_var, showvalue=False, bd=0,
+                        font=(F_UI, FS(7)), bg=CARD, highlightthickness=0,
+                        sliderlength=sp(12))
+photo_tol_scale.place(x=sp(76), y=sp(274), width=sp(310), height=sp(34))
+photo_tol_lbl = Label(card3, font=(F_UI, FS(7)), bg=CARD, fg=SUB, anchor="w")
+photo_tol_lbl.place(x=sp(392), y=sp(282), width=sp(226), height=sp(20))
+
+
+def _photo_tol_tip(*_a):
+    """容差行的动态说明：显示当前值 + 提示，随滑块移动刷新。"""
+    v = photo_tol_var.get()
+    if v < 40:
+        word = "抠图较保守"
+    elif v < 100:
+        word = "常用区间"
+    else:
+        word = "抠得较狠"
+    photo_tol_lbl.configure(text="当前 %d · %s" % (v, word))
+
+
+photo_tol_var.trace_add("write", _photo_tol_tip)
+_photo_tol_tip()
+
+# 行 3：姓名 / 民族（性别复用本卡上半区「性别」下拉，此处不再重复设框）
+photo_name_var = StringVar(value=_ID_PHOTO_CUSTOM.get("name", "张　三"))
+spread_label(card3, "姓名", 16, 330, 52, size=9)
+_photo_entry(card3, photo_name_var, 76, 328, 236)
+photo_nation_var = StringVar(value=_ID_PHOTO_CUSTOM.get("nation", "汉"))
+spread_label(card3, "民族", 320, 330, 52, size=9)
+_photo_entry(card3, photo_nation_var, 372, 328, 246)
+
+# 行 4：住址（占满整行）
+photo_addr_var = StringVar(
+    value=_ID_PHOTO_CUSTOM.get("addr", "花果山水帘洞示范区测试路 1 号"))
+spread_label(card3, "住址", 16, 382, 52, size=9)
+_photo_entry(card3, photo_addr_var, 76, 380, 542)
+
+# 行 5：签发机关 / 有效期限（出生日期复用本卡上半区年月日三框，此处不再重复设框）
+photo_org_var = StringVar(value=_ID_PHOTO_CUSTOM.get("org", "大同市公安局"))
+spread_label(card3, "签发机关", 16, 434, 72, size=9)
+_photo_entry(card3, photo_org_var, 92, 432, 222)
+photo_life_var = StringVar(
+    value=_ID_PHOTO_CUSTOM.get("life", "2010.02.03-2025.04.30"))
+spread_label(card3, "有效期限", 330, 434, 64, size=9)
+_photo_entry(card3, photo_life_var, 398, 432, 220)
+
+# 行 6：说明 + 两个出图入口
+# V3.1.5：证件照的身份号码不再单独设输入框，直接取上方「身份证号码」结果框，
+# photo_idn_var 仅作为可编程覆盖入口保留（界面不显示，默认空）。
+photo_idn_var = StringVar(value="")
+photo_hint_var = StringVar(
+    value="号码取上方结果；性别 / 出生日期复用上方，选「随机」或留空时由号码反解")
+Label(card3, textvariable=photo_hint_var, font=(F_UI, FS(7)), bg=CARD,
+      fg=SUB, anchor="w").place(x=sp(16), y=sp(482), width=sp(CARD_W - 32), height=sp(20))
+flat_btn(card3, "默认头像直接生成", lambda: _make_id_photo(True),
+         356, 506, 152, 30, bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
+flat_btn(card3, "生成图片", lambda: _make_id_photo(False), 514, 506, 104, 30)
+
+
+# V3.1.1 修复：原按钮坐标 (398,152,120,32) 与 9.6 节该卡片的「生 成」按钮完全重合，
+# 后者创建在后、堆叠在上，把「身份证图片」按钮整个盖住，界面上看不到照片入口。
+# 现移到「性别」行右侧的空白列 (358,104,160,28)：
+#   · 性别下拉框在 x=80~188，分隔线在 y=140，此处零重叠；
+#   · 右缘 sp(618) 与各卡片「生 成」按钮右缘对齐，版式整齐；
+#   · 橙色与其他蓝色按钮区分，一眼可辨。
+# V3.1.5：原橙色「身份证图片」按钮取消——证件照输入项已并入本卡下半区，
+# 出图入口由分区内的「生成图片 / 默认头像直接生成」两个按钮承担，
+# 同一张卡不再保留两个功能重复的入口（原 V3.1.1 的按钮遮挡问题一并消失）。
 
 
 # ---- 9.4 手机号码卡片 ----
-# V2.9.2：地区名与身份证卡同网格（标签列 sp(16)、三列控件 sp(80) / sp(216) / sp(356)），
+# V2.9.2：地区名与身份证卡同网格（标签列 sp(16)、三列控件 sp(80) / sp(256) / sp(432)），
 # 运营商独立成行；「地区 / 运营商 / 手机号码」字段名首尾分散对齐（有效宽 sp(52)，
 # 首字左缘 sp(16)、末字右缘 sp(68)，字符间距按字数自动均分）。
-cardPhone = make_card(508, 160)
+cardPhone = make_card("R", 296, 160)
 card_title(cardPhone, "手机号", "11 位 · 归属地随地区 / 运营商")
 spread_label(cardPhone, "地区", 16, 46, 52, size=9)
 phone_prov_var = StringVar(value=RANDOM_TEXT)
 phone_prov_box = make_combo(cardPhone, phone_prov_var,
-                            [RANDOM_TEXT] + list(PHONE_DATA.keys()), 80, 32, 108)
+                            [RANDOM_TEXT] + list(PHONE_DATA.keys()), 80, 32, 148)
 Label(cardPhone, text="省", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(192), y=sp(46), anchor="w")
+      ).place(x=sp(232), y=sp(46), anchor="w")
 phone_city_var = StringVar(value=RANDOM_TEXT)
-phone_city_box = make_combo(cardPhone, phone_city_var, [RANDOM_TEXT], 216, 32, 108)
+phone_city_box = make_combo(cardPhone, phone_city_var, [RANDOM_TEXT], 256, 32, 148)
 Label(cardPhone, text="市", font=(F_UI, FS(8)), bg=CARD, fg=SUB
-      ).place(x=sp(328), y=sp(46), anchor="w")
-# 运营商行：下拉框占首列（sp(80)、宽 sp(108)），与地区行首列同坐标
+      ).place(x=sp(408), y=sp(46), anchor="w")
+# 运营商行：下拉框占首列（sp(80)、宽 sp(148)），与地区行首列同坐标
 spread_label(cardPhone, "运营商", 16, 82, 52, size=9)
 phone_isp_var = StringVar(value=RANDOM_TEXT)
 isp_box = make_combo(cardPhone, phone_isp_var,
-                     [RANDOM_TEXT] + PHONE_ISPS, 80, 68, 108)
+                     [RANDOM_TEXT] + PHONE_ISPS, 80, 68, 148)
 spread_label(cardPhone, "手机号码", 16, 118, 52, size=9)
-EditText4 = out_box(cardPhone, 116, 104, 272, 32, right=388)
+EditText4 = out_box(cardPhone, 116, 104, 272, 32, right=488)
 
 
 # ---- 9.5 银行卡号卡片 ----
 # V2.9.2：行名 / 卡类型 / 银行卡号 各占一行，字段名首尾分散对齐（有效宽 sp(52)）；
-# 行名框与卡类型框同起止（sp(80) ~ sp(324)、宽 sp(244)），两行输入框左右边缘逐像素对齐。
-cardBank = make_card(674, 168)
+# 行名框与卡类型框同起止（sp(80) ~ sp(424)、宽 sp(344)），两行输入框左右边缘逐像素对齐。
+cardBank = make_card("R", 468, 168)
 card_title(cardBank, "银行卡", "BIN 前缀 + Luhn 校验，随机虚构")
 spread_label(cardBank, "行名", 16, 46, 52, size=9)
 bank_var = StringVar(value=RANDOM_TEXT)
 bank_hint_var = StringVar(value=BANK_HINT_DEFAULT)
-# 行名与卡类型使用同一款下拉框（同 make_combo、同高 sp(28)、同起止 sp(80) ~ sp(324)），
+# 行名与卡类型使用同一款下拉框（同 make_combo、同高 sp(28)、同起止 sp(80) ~ sp(424)），
 # 下拉候选为「随机」+ 全部银行名；选中后即时刷新下方匹配提示
-bank_box = make_combo(cardBank, bank_var, bank_names(), 80, 32, 244)
+bank_box = make_combo(cardBank, bank_var, bank_names(), 80, 32, 344)
 bank_box.bind("<<ComboboxSelected>>", lambda e: bank_hint_update())
 spread_label(cardBank, "卡类型", 16, 82, 52, size=9)
 card_type_var = StringVar(value=RANDOM_TEXT)
 type_box = make_combo(cardBank, card_type_var,
                       [RANDOM_TEXT, "借记卡", "信用卡", "准贷记卡", "预付费卡"],
-                      80, 68, 244)
+                      80, 68, 344)
 spread_label(cardBank, "银行卡号", 16, 118, 52, size=9)
-EditText5 = out_box(cardBank, 116, 104, 272, 32, right=388)
+EditText5 = out_box(cardBank, 116, 104, 272, 32, right=488)
 bank_hint = Label(cardBank, textvariable=bank_hint_var, font=(F_UI, FS(7)),
                   bg=CARD, fg=SUB, anchor="w", justify="left")
-bank_hint.place(x=sp(16), y=sp(144), width=sp(500))
+bank_hint.place(x=sp(16), y=sp(144), width=sp(CARD_W - 60))
+
+
 
 
 # ---- 9.6 各卡片生成按钮 ----
-# 六个「生 成」按钮统一规格：x=sp(398)、宽 sp(120)、高 sp(32)，右边缘固定在 sp(518)，
-# 距卡片右内边缘 sp(14)（卡片宽 sp(532)）；y 与同行输出框完全一致，天然垂直居中。
-flat_btn(cardBiz, "生 成", lambda: _gen(EditText, printtext1), 398, 80, 120, 32)
-flat_btn(cardBiz, "生 成", lambda: _gen(EditText3, printtext4), 398, 120, 120, 32)
-flat_btn(cardBiz, "生 成", lambda: _gen(EditText1, printtext2), 398, 160, 120, 32)
-flat_btn(card3, "生 成", lambda: _gen(EditText2, printtext3), 398, 152, 120, 32)
-flat_btn(cardPhone, "生 成", lambda: _gen(EditText4, printtext5), 398, 104, 120, 32)
-flat_btn(cardBank, "生 成", lambda: _gen(EditText5, printtext6), 398, 104, 120, 32)
+# 六个「生 成」按钮统一规格：x=sp(498)、宽 sp(120)、高 sp(32)，右边缘固定在 sp(618)，
+# 距卡片右内边缘 sp(14)（卡片宽 sp(632)）；y 与同行输出框完全一致，天然垂直居中。
+flat_btn(cardBiz, "生 成", lambda: _gen(EditText, printtext1), 498, 80, 120, 32)
+flat_btn(cardBiz, "生 成", lambda: _gen(EditText3, printtext4), 498, 120, 120, 32)
+flat_btn(cardBiz, "生 成", lambda: _gen(EditText1, printtext2), 498, 160, 120, 32)
+flat_btn(card3, "生 成", lambda: _gen(EditText2, printtext3), 498, 152, 120, 32)
+flat_btn(cardPhone, "生 成", lambda: _gen(EditText4, printtext5), 498, 104, 120, 32)
+flat_btn(cardBank, "生 成", lambda: _gen(EditText5, printtext6), 498, 104, 120, 32)
 
 
 # ---- 9.7 标题栏按钮 ----
 # 蓝框高度 sp(80)，蓝框垂直中线 y = sp(40)；按钮高 sp(28)，故按钮 y = sp(40 - 14) = sp(26)，
 # 三个按钮因此在蓝框内上下垂直居中（靠右排布，与左侧标题 / 副标题互不重叠）
-flat_btn(hdr, "数据更新", data_manager, 344, 26, 78, 28,
+flat_btn(hdr, "数据更新", data_manager, 1092, 26, 78, 28,
          bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
-flat_btn(hdr, "关 于", about1, 428, 26, 56, 28,
+flat_btn(hdr, "关 于", about1, 1176, 26, 56, 28,
          bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
-flat_btn(hdr, "重 置", reset_all, 490, 26, 56, 28,
+flat_btn(hdr, "重 置", reset_all, 1238, 26, 56, 28,
          bg=HDR_BTN, hover=HDR_BTN_H, font=(F_UI, FS(8)))
 
 
@@ -2800,22 +3482,23 @@ month_box.bind("<<ComboboxSelected>>", on_date_change)
 
 
 # ---- 9.10 底部项目仓库链接（水平居中，位于合规声明滚动区上方） ----
-# 卡片区底边 sp(842) -> 链接 y=sp(844)（标签高约 sp(18)）-> 分隔线 sp(862)
-# -> 滚动区 y=sp(866) 高 sp(24)，窗口高按 sp(896) 收口，最紧凑且互不重叠。
+# 卡片区底边 sp(1078)（照片输入项并入身份证卡后）-> 链接 y=sp(1080)（标签高约 sp(16)）
+# -> 分隔线 sp(1098) -> 滚动区 y=sp(1102) 高 sp(20)，窗口高按 sp(1124) 收口，
+# 最紧凑且互不重叠。
 # 完整地址 + 下划线 + 手型光标，relx=0.5 + anchor="n" 保证窗口内水平居中。
 repo_lbl = Label(window, text="项目仓库：" + REPO_URL,
                  font=(F_UI, FS(8), "underline"), bg=BG, fg=LINK,
                  bd=0, cursor="hand2", anchor="n")
-repo_lbl.place(relx=0.5, y=sp(844), anchor="n")
+repo_lbl.place(relx=0.5, y=sp(652), anchor="n")
 repo_lbl.bind("<Button-1>", open_repo)
 repo_lbl.bind("<Enter>", lambda e: repo_lbl.configure(fg=LINK_H))
 repo_lbl.bind("<Leave>", lambda e: repo_lbl.configure(fg=LINK))
 
 
 # ---- 9.11 底部合规声明滚动区 ----
-Frame(window, bg=CARD_BD).place(x=sp(16), y=sp(862), width=sp(528), height=1)
+Frame(window, bg=CARD_BD).place(x=sp(16), y=sp(670), width=sp(BASE_W_REF - 32), height=1)
 tip_canvas = Canvas(window, bg=BG, highlightthickness=0, bd=0)
-tip_canvas.place(x=0, y=sp(866), width=WW, height=sp(24))
+tip_canvas.place(x=0, y=sp(674), width=WW, height=sp(20))
 # 滚动文字的垂直中线（随窗口高度缩放，见 9.12）
 TIP_CY = [sp(12)]
 # V2.9：滚动声明文字改为红色（DANGER #C0392B），滚动 / 省略号逻辑不变
