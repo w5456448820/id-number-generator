@@ -1,4 +1,4 @@
-# 证件号生成器 V3.2.1
+# 证件号生成器 V3.2.2
 
 [![Build EXE](https://github.com/w5456448820/id-number-generator/actions/workflows/build.yml/badge.svg)](https://github.com/w5456448820/id-number-generator/actions/workflows/build.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
@@ -15,7 +15,7 @@
 
 ## 下载即用
 
-从 [Releases](https://github.com/w5456448820/id-number-generator/releases/latest) 下载 `IDNumberGenerator-v3.2.1.exe`（按 tag 命名，PyInstaller 单文件），双击运行，无需安装 Python。
+从 [Releases](https://github.com/w5456448820/id-number-generator/releases/latest) 下载 `IDNumberGenerator-v3.2.2.exe`（按 tag 命名，PyInstaller 单文件），双击运行，无需安装 Python。
 
 - 文件约 33 MB，Windows 10 / 11（x64）
 - 无数字签名，首次运行可能触发 SmartScreen 提示，选择"更多信息 → 仍要运行"
@@ -75,7 +75,7 @@
 
 **方式一：直接用 exe（真正不依赖本机环境，推荐）**
 
-即上面「下载即用」的 `IDNumberGenerator-v3.2.1.exe`，解释器、pillow、四份数据、底图字体全部打进单文件，双击即用。
+即上面「下载即用」的 `IDNumberGenerator-v3.2.2.exe`，解释器、pillow、四份数据、底图字体全部打进单文件，双击即用。
 
 **方式二：离线启动器（不联网、不装包、不改系统环境；仅需本机有 Python 3.8+）**
 
@@ -119,7 +119,7 @@ pyinstaller --onefile --noconsole ^
   --hidden-import=PIL.ImageFont ^
   --hidden-import=PIL.ImageFilter ^
   --hidden-import=PIL.ImageStat ^
-  --name "证件号生成器V3.2.1" ^
+  --name "证件号生成器V3.2.2" ^
   id_generator.py
 ```
 
@@ -127,14 +127,14 @@ pyinstaller --onefile --noconsole ^
 >
 > `--hidden-import=idphoto*` 也**不可省略**：主程序把 `import idphoto` 放在 `try` 里，只靠静态分析有漏收风险（表现为 exe 能启动、但点「身份证图片」提示模块未加载）。
 >
-> 本地脚本产物名为 `证件号生成器V3.2.1.exe`（沿用 V2.9.5 命名格式）；GitHub Actions 云端产物名为 `IDNumberGenerator-v3.2.1.exe`，两者程序完全一致。
+> 本地脚本产物名为 `证件号生成器V3.2.2.exe`（沿用 V2.9.5 命名格式）；GitHub Actions 云端产物名为 `IDNumberGenerator-v3.2.2.exe`，两者程序完全一致。
 >
 > 打包为单文件后，照片与联网更新数据都写入用户在「保存位置」选定的文件夹（`photos\` 与 `data\`），不受 exe 所在位置影响；只有保存位置配置本身写在 `%LOCALAPPDATA%\ZhengJianHaoGenerator\config.json`。
 
 ## 项目结构
 
 ```
-├── id_generator.py                       # 主程序（V3.2.1，六类号码 + 界面 + 证件信息与抠图设置 + 保存位置）
+├── id_generator.py                       # 主程序（V3.2.2，六类号码 + 界面 + 证件信息与抠图设置 + 保存位置）
 │                                         #   版本号唯一来源：APP_VERSION 常量
 ├── idphoto/                              # 身份证照片生成（原 idcardgenerator）
 │   ├── __init__.py
@@ -154,8 +154,7 @@ pyinstaller --onefile --noconsole ^
 ├── build_exe.bat                         # Windows 一键打包
 ├── screenshots/                          # 界面截图
 ├── .github/workflows/build.yml           # GitHub Actions 自动打包
-├── LICENSE                               # GPL-3.0（合并后整体许可证）
-├── LICENSE.upstream-idcardgenerator      # 上游 GPL-3.0 许可原文
+├── LICENSE                               # GPL-3.0（本项目与上游 idcardgenerator 共用同一全文）
 └── LICENSE.upstream-idnumbergenerator    # 上游 MIT 许可原文
 ```
 
@@ -186,7 +185,7 @@ pyinstaller --onefile --noconsole ^
 | V2.9.3 | ① 版本号升为 `2.9.3` 并全链同步（本版合并 V2.9.2 全部改动）；② 银行卡卡片"行名 / 卡类型 / 银行卡号"各占一行，行名与卡类型输入框统一左缘 `sp(80)`、右缘 `sp(324)`；③ 银行卡"行名"由自定义模糊搜索改为与"卡类型"同款下拉框（同一 `make_combo`、同一高度 `sp(28)`）；④ 卡片区底边 `sp(732)` → `sp(842)`（窗口总高 786 → 896） |
 | V2.9.4 | ① 版本号升为 `2.9.4` 并全链同步；② 取消固定尺寸锁定，窗口可手动拖动缩放，最小尺寸 560 × 896；③ 新增 `relayout()` 按基准客户区（560 × 896）对全部控件横向 / 纵向分别等比重排，越界 0、文字截断 0、分散对齐偏差 0（六档尺寸自动验证）；④ 字号按 `min(kx, ky)` 缩放，上限 2 倍；⑤ 分散对齐标签按新字号重算字距；⑥ 底部声明滚动区随画布缩放并保持垂直居中 |
 | V2.9.5 | ① 版本号升为 `2.9.5` 并全链同步；② 修复手动缩小无效：`minsize` 原取已按 DPI 放大的基准客户区（200% 下 1120 × 1792），拖动被系统弹回，现改为基准 × 72%；③ 修复高分屏底部被任务栏遮挡：初始高度只扣任务栏、未扣标题栏与边框（200% 下窗口底边 1905 超出工作区 1824），现按可用高度计算缩放系数并按底边约束落位；④ 修复缩小后文字发虚被裁：字号缩放把磅值当像素值导致字号急剧变小，现保留单位语义等比缩放（下限 6 磅 / 9 像素）；⑤ 拖动重排增加 40ms 防抖，`relayout()` 始终以快照基准重算，多次缩放不累积偏移 |
-| V3.0 | **合并 idcardgenerator 身份证照片功能**：① 新增 `idphoto/`（`generator.py` 绘制逻辑、`resource.py` 资源查找、`usedres/` 底图与字体），上游绘制逻辑去 MySQL / dbutils / pymysql 与 `utils` 依赖，改为纯函数 `generate_card_image()` / `save_card_images()`；② 身份证卡片「性别」行右侧新增橙色「身份证图片」按钮与回调；③ 上游只出彩色版，本仓库额外输出黑白版；④ 打包配置补 `--add-data idphoto/usedres`，`build_exe.bat` 与 GitHub Actions 同步；⑤ 因上游为 GPL-3.0，整体许可证由 MIT 改为 GPL-3.0，三份许可文本并存 |
+| V3.0 | **合并 idcardgenerator 身份证照片功能**：① 新增 `idphoto/`（`generator.py` 绘制逻辑、`resource.py` 资源查找、`usedres/` 底图与字体），上游绘制逻辑去 MySQL / dbutils / pymysql 与 `utils` 依赖，改为纯函数 `generate_card_image()` / `save_card_images()`；② 身份证卡片「性别」行右侧新增橙色「身份证图片」按钮与回调；③ 上游只出彩色版，本仓库额外输出黑白版；④ 打包配置补 `--add-data idphoto/usedres`，`build_exe.bat` 与 GitHub Actions 同步；⑤ 因上游为 GPL-3.0，整体许可证由 MIT 改为 GPL-3.0，两份许可文本并存（上游 idcardgenerator 与本项目同为 GPL-3.0，全文并入 LICENSE） |
 | V3.1 | ① 自动抠图改为**纯 Pillow 实现**（`idphoto/matting.py`，四角取样估背景色 + 边缘连通填充 + 羽化 + 自适应容差），去掉 opencv / numpy 依赖，修正贴入坐标语义为 (x, y) 左上角；② 新增选头像 + 抠图预览设置窗口；③ 默认离线模式、版本号与许可证归属统一 |
 | V3.1.1 | ① 修复「身份证图片」按钮与「生 成」按钮坐标重合被遮挡、界面看不到照片入口的问题，按钮移到「性别」行右侧并改为橙色；② 随包附带六个版本的 Windows Pillow wheel，`启动.bat` 缺依赖时就地离线挂载，源码运行不再需要联网或 `pip install`；③ 模块加载失败弹窗改为显示真实异常原因，不再一律误报「请确认 pillow 已安装」；④ 打包脚本与 Actions 显式 `--hidden-import=idphoto*`，并新增源码模块自检与 exe 启动冒烟测试，避免 exe 漏收照片模块；⑤ 照片设置窗口新增「证件信息」区，8 项全部可指定，号码可脱离主界面单独填写，静态字段同次运行内记忆，成功提示回显实际字段；住址换行不再把连续门牌号从中间拆开；⑥ 证件信息默认关联上一界面生成的证件号码——号码为唯一真相源，出生日期与性别一律由号码反解 |
 | V3.1.5 | 身份证照片的全部输入项从独立卡片进一步并入「身份证」卡下半区，证件照身份号码改为复用本卡上方号码结果框 |
@@ -199,6 +198,7 @@ pyinstaller --onefile --noconsole ^
 | V3.1.12 | ① **跨列遮挡修复**——身份证卡两列共用 `GRID_G2`，首列输入框右缘原为 `sp(294)`、压进右列标签槽 `sp(256)~sp(312)`：性别下拉展开列表遮住「民族」输入框、签发机关提示盖住「有效期限」标签；首列右缘收敛到 `sp(132)`，两列互不侵占；② **住址行下移**——「住址」与「签发机关 + 有效期限」互换，住址整行紧邻号码结果行，右侧无悬空标签；③ **提示各归其位**——地址码提示原错挂在出生日期行，现迁回地区行（`area_hint_var`，随所选区县实时刷新为「地址码 xx · 省 / 市 / 区可下拉可手输」），出生日期行固定为「年 / 月 / 日可手输，留空随机」，两处浮层互不污染 |
 | V3.2.0 | ① **保存位置由用户指定**——联网更新的四类数据与生成的证件照不再固定写到 `%LOCALAPPDATA%` 或程序目录，统一落到用户所选文件夹：数据 → `<所选文件夹>\data`，证件照 → `<所选文件夹>\photos`；选择结果记在 `%LOCALAPPDATA%\ZhengJianHaoGenerator\config.json`（`load_config` / `save_config` / `save_root` / `set_save_root`），下次启动沿用，可随时更换；**未指定保存文件夹时不做任何隐式写入**——「立即更新」「生成图片」「打开数据目录」均先弹窗要求选择，取消即不执行并给出状态提示；② **界面入口**——标题栏新增「保存位置」按钮，身份证卡说明行实时显示当前保存位置（未指定时显示「→ 未指定保存位置」，已指定时显示 `…\photos` 短路径）；③ **版本号规则改为满 9 进 1**——主版本 / 次版本 / 修订号任一位超过 9 即向高位进位（3.1.9 → 3.2.0，3.9.9 → 4.0.0），本版由 3.1.12 进位为 3.2.0 |
 | V3.2.1 | ① **启动不再产生 temp**——用户反馈启动后程序目录多出 `temp` 文件夹，根因是 V2.8 遗留的运行时目录机制：`init_runtime_dir()` 启动即在程序目录建 `temp\data` 并写 `.write_test` 探测可写、退出时 `cleanup_runtime_dir()` 删除，V3.2.0 改为用户指定保存位置后该目录已无任何实际写入，只剩副作用，异常退出还会残留；本版直接删除 `RUNTIME_ROOT` / `DATA_DIR` / `init_runtime_dir()` / `cleanup_runtime_dir()` / `user_data_dir()` / `_rmtree()`，启动流程改为 `init_save_root()` → `init_update_dir()`，`data_path()` / `runtime_file()` 只查用户保存文件夹的更新数据再回落内置资源，`restore_bundled_data()` 只清 `<所选文件夹>\data`，退出直接 `window.destroy`；② **冗余代码清理**——删除全项目死代码（`deleteValue1`~`deleteValue6`、`Org_code`、`biz_verify`、`random_birthday`、`luhn_valid`、`class BankSearch`、`_file_mdate`、`baseline_status_text` 等 16 处顶层定义）、失效常量（`MCA_SOURCE`、`MCA_SOURCE_DETAIL`、`TIER_DEFAULT`、`PHOTO_SEX_AUTO`）与未用导入（`time`、`shutil`、`tempfile`、`PIL.ImageChops` 等），pyflakes 真实问题 0、零引用顶层定义 0，六类生成与 `reset_all` 自测通过 |
+| V3.2.2 | **仓库许可文件去重**——上游 idcardgenerator 与本项目均为 GPL-3.0，`LICENSE` 与 `LICENSE.upstream-idcardgenerator` 经 MD5 校验完全一致（`E62637EA…`，35 KB），删除重复的 upstream 副本，许可全文统一以 `LICENSE` 为准，README 目录树与许可证章节同步；保留 `启动.bat` / `start.bat` 双名启动器（后者为 ASCII 文件名兜底）；功能、界面与内置数据均无变化 |
 
 ## 数据来源与联网更新
 
@@ -230,6 +230,7 @@ pyinstaller --onefile --noconsole ^
 | V3.1.12 | `证件号生成器V3.1.12.exe`（44,926,530 字节，约 42.8 MB，SHA256 `F220438FA5AAED624C773EA32C7853B6DDB3A6DCC51766AC7DA503B267C2685F`）：本地 `--onefile --noconsole` 构建，启动冒烟测试 10 秒进程存活；性别下拉展开列表右边界停在「民族」标签左侧、民族输入框完整可见，出生日期与地区提示浮层各归其位、均未压住字段；住址行位于签发机关行下方 |
 | V3.2.0 | `证件号生成器V3.2.0.exe`（44,935,323 字节，约 42.9 MB，SHA256 `A419BEBBE9B5FA4D3F378CE6862ACDA2752B5642E03257C84062CD53D4DA924B`）：本地 `--onefile --noconsole` 构建（PyInstaller 6.22.3 + Python 3.11.8，spec `证件号生成器V3.2.0.spec`），启动冒烟测试进程存活、窗口标题实测「证件号生成器 V3.2.0」；标题栏四按钮实测为「保存位置 / 数据更新 / 关于 / 重置」，身份证卡说明行在未指定与已指定两种状态下均无溢出，数据来源窗口底部四个按钮完整可见，关于窗口含【V3.2.0 更新】段 |
 | V3.2.1 | `证件号生成器V3.2.1.exe`（44,921,103 字节，约 42.8 MB，SHA256 `EB708D72CED1ED10EBF095C7EE858484697EACBD0FFCF42D34DF7269A821A3C1`）：本地 `--onefile --noconsole` 构建（PyInstaller 6.22.3 + Python 3.11.8，spec `证件号生成器V3.2.1.spec`），构建返回码 0、耗时约 30 秒；冒烟测试窗口标题实测「证件号生成器 V3.2.1」、进程存活；**启动前后程序目录与 `%LOCALAPPDATA%\Temp` 均未产生 `temp` 或 `ZhengJianHaoGenerator` 目录**，退出后同样不残留；关于窗口含【V3.2.1 更新】与【V3.2.0 更新】两段；`py_compile` 通过、pyflakes 真实问题 0 |
+| V3.2.2 | `证件号生成器V3.2.2.exe`（44,920,419 字节，约 42.8 MB，SHA256 `40FF56C3FF016D6501822721872F3A8AD28F961ABD0135DE3B4133CAF3A877F5`）：本地 `--onefile --noconsole` 构建（PyInstaller 6.22.3 + Python 3.11.8，spec `证件号生成器V3.2.2.spec`），构建返回码 0、耗时约 30 秒；冒烟测试窗口标题实测「证件号生成器 V3.2.2」、进程存活 10 秒；**启动前后程序目录无任何新增文件**，系统 Temp 下仅 PyInstaller onefile 解包目录 `_MEI*`（正常退出即清理）；`py_compile` 通过；本次仅仓库许可文件去重，功能、界面与内置数据与 V3.2.1 一致 |
 
 ## 自动打包（GitHub Actions）
 
@@ -255,7 +256,7 @@ git push origin v3.1.10
 
 ## 许可证
 
-本项目自 V3.0 起基于 **GPL-3.0** 发布（合并了同为 GPL-3.0 的上游 idcardgenerator），可自由使用、修改、分发，衍生分发须同样以 GPL-3.0 开源并保留版权声明。上游 MIT 与 GPL-3.0 原始许可文本分别保留在 `LICENSE.upstream-idnumbergenerator` 与 `LICENSE.upstream-idcardgenerator`。License 授予的是**代码**层面的使用权利；鉴于工具性质特殊，下方免责声明中的使用范围限制同样具有约束力。
+本项目自 V3.0 起基于 **GPL-3.0** 发布（合并了同为 GPL-3.0 的上游 idcardgenerator），可自由使用、修改、分发，衍生分发须同样以 GPL-3.0 开源并保留版权声明。上游 idcardgenerator 与本项目许可同为 GPL-3.0 全文，故 V3.2.2 起不再单列重复副本，许可全文统一见 `LICENSE`；上游 MIT 许可原文保留在 `LICENSE.upstream-idnumbergenerator`。License 授予的是**代码**层面的使用权利；鉴于工具性质特殊，下方免责声明中的使用范围限制同样具有约束力。
 
 ## 免责声明
 
