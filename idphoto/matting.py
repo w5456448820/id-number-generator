@@ -19,7 +19,7 @@
 """
 
 import PIL.Image as PImage
-from PIL import ImageChops, ImageDraw, ImageFilter, ImageStat
+from PIL import ImageDraw, ImageFilter, ImageStat
 
 _SENTINEL = (255, 0, 255)  # floodfill 哨兵色，正常照片极少出现
 

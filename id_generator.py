@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-证件号生成器 V3.1.6（ZhengJianHaoGenerator）
+证件号生成器 V3.2.1（ZhengJianHaoGenerator）
 基于原作者 V1.0.0 扩展的单文件 Tkinter 桌面工具，可离线生成六类随机虚构号码：
 统一社会信用代码、营业执照注册号、组织机构代码、居民身份证号码、手机号码、银行卡号。
 
 文件结构（按功能分区，自上而下）：
     一、常量与配置          算法权重、数据源地址、内存数据、配色与界面文案
-    二、运行时目录          资源定位、位于程序目录下的临时数据目录及其清理
+    二、程序与数据路径      资源定位、程序目录、用户保存文件夹与更新数据目录
     三、数据加载            四类离线数据的读取、规整与启动加载
     四、号码生成算法        六类号码的生成与校验（GB 11714 / GB 11643 / ISO 7064 / Luhn）
     五、联网数据更新        民政部区划解析、银行卡 BIN、手机号段与民族代码表加工、更新主流程
@@ -14,7 +14,7 @@
     七、事件处理            生成、清空、地区与日期联动、银行模糊搜索、重置
     八、数据状态窗口        内置数据版本、数据来源窗口、关于窗口
     九、界面构建            主窗口各卡片的控件创建与事件绑定（模块级脚本）
-    十、程序入口            退出清理协议、首屏联动刷新、进入事件循环
+    十、程序入口            首屏联动刷新、进入事件循环
 
 版本演进：V1.0.0 起扩展身份证与三级行政区划；V2.4 加营业执照注册号；
 V2.5 企业类号码独立地区；V2.6 三类企业号码合并为同一区域；V2.7 加手机号、
@@ -31,7 +31,13 @@ V2.5 企业类号码独立地区；V2.6 三类企业号码合并为同一区域�
 字号随窗口缩放，标签分散对齐字距随字号重算；V3.1.6 版本号收敛到唯一常量
 APP_VERSION（界面 / 构建 / 说明统一）、界面基准宽度 560 → 660、证件照分区与身份证
 卡上半区共用性别与出生日期控件（仅用于测试，禁止伪造证件）；V3.1.10 底部声明的
-浮动全文改为跟随鼠标指针定位，指针移动时浮层连续平移、贴边只做收敛。
+浮动全文改为跟随鼠标指针定位，指针移动时浮层连续平移、贴边只做收敛；
+V3.1.11 数据来源加「官方优先」口径与来源链接列，民族代码纳入数据更新；
+V3.1.12 修复身份证卡跨列遮挡与提示归位；V3.2.0 生成结果保存位置改由用户指定
+（首次保存时选择目录、之后可随时更改，未指定时提示先设置保存位置）；V3.2.1 取消
+程序目录 temp 运行时目录——启动不再创建任何临时文件夹、不写可写性探测文件，只读
+随程序内置数据与用户保存文件夹内已更新的数据，并清理全项目死代码、失效常量与未
+用导入。
 
 【用途声明】本程序生成的号码均为随机虚构，仅供软件开发测试、系统联调、
 数据脱敏演示等合法场景使用。严禁用于伪造证件、冒用他人身份、绕过实名认证
@@ -48,11 +54,8 @@ import sys
 import json
 import random
 import ctypes
-import shutil
-import tempfile
 import threading
 import io
-import time
 import zlib
 import struct
 import zipfile
@@ -66,7 +69,6 @@ import subprocess
 # 保留真实异常：过去一律吞掉后只给一条笼统的依赖提示，会把
 # 「打包漏收 idphoto」「模块文件缺失」等完全不同的原因误导成缺 pillow。
 try:
-    from idphoto import Card as _IdPhotoCard  # noqa: F401
     import idphoto
     IDPHOTO_IMPORT_ERROR = None
 except Exception as _idphoto_exc:  # 依赖缺失时不影响主功能
@@ -89,7 +91,7 @@ from tkinter import font as tkfont
 # 程序内所有可见版本号一律引用这两个常量，禁止再写裸字符串，避免出现
 # 「界面 V3.1、构建产物 3.1.1、源码注释 V3.1.5」这类多轨并存。
 # -----------------------------------------------------------------------------
-APP_VERSION = "3.2.0"               # 语义版本号：exe / spec / README / 关于窗口
+APP_VERSION = "3.2.1"               # 语义版本号：exe / spec / README / 关于窗口
 APP_VERSION_TAG = "V" + APP_VERSION  # 界面显示用（带 V 前缀）
 
 
@@ -127,21 +129,17 @@ YEAR_MAX = date.today().year + 10
 # ---- 1.3 应用标识与运行时目录 ----
 APP_NAME = "ZhengJianHaoGenerator"
 
-# 数据不再写入 %APPDATA%，改为程序所在目录下 temp\data；
-# 正常退出时删除整个 temp，进程异常退出的残留由下次启动清理。
-RUNTIME_ROOT = ""      # 运行时临时根目录（程序目录\temp，或退化目录）
-DATA_DIR = ""          # 实际数据目录（RUNTIME_ROOT\data）
-# 联网更新数据的持久目录：%LOCALAPPDATA%\ZhengJianHaoGenerator\data
-# 与 temp 运行时目录不同，这里的内容退出程序不清除，下次启动优先加载，
-# 卸载 / 手动清理或点「恢复内置数据」即回到随程序内置的四份 JSON。
+# 数据不再写入 %APPDATA%，也不在程序目录下创建任何运行时 temp 目录：
+# 启动只读取随程序内置的 JSON 与（若已联网更新）用户保存文件夹的数据，
+# 不产生临时文件夹、不写探测文件。
+# 联网更新数据的持久目录：<用户保存文件夹>\data，退出程序不清除，下次启动优先加载，
+# 手动清理或点「恢复内置数据」即回到随程序内置的四份 JSON。
 UPD_DIR = ""
 
 
 # ---- 1.4 行政区划数据源（官方） ----
 # 页面为两列表格：6 位行政区划代码 + 单位名称，按码长 2 / 4 / 6 构建省-市-县三级。
 MCA_URL = "https://www.mca.gov.cn/mzsj/xzqh/2023/202301xzqh.html"
-MCA_SOURCE = "中华人民共和国民政部官网"
-MCA_SOURCE_DETAIL = "民政部《中华人民共和国县以上行政区划代码》（2023 年版）"
 
 # 直辖市 / 省直辖县级行政区划在民政部数据中若缺少 4 位市级记录，
 # 则按 6 位码前 4 位合成市级节点，名称与既有 pca-code.json 保持一致。
@@ -260,9 +258,6 @@ TIER_TEXT = {TIER_OFFICIAL: "官方", TIER_OFFICIAL_AUX: "官方+辅助",
 TIER_COLOR = {TIER_OFFICIAL: "#1F7A4D",
               TIER_OFFICIAL_AUX: "#2F6FD0",
               TIER_AUX_FILL: "#B9770E", TIER_AUX: "#B9770E"}
-# 未写入 tier 字段的老数据文件按此兜底
-TIER_DEFAULT = {"pca-code.json": TIER_OFFICIAL, "banks.json": TIER_AUX,
-                "phonearea.json": TIER_AUX_FILL, "nations.json": TIER_OFFICIAL_AUX}
 TIER_LEGEND = ("官方：国家部委官方发布；官方+辅助：以官方标准为准，公示明细由辅助源补齐；"
                "辅助补充 / 辅助：官方未公开发布该类明细，暂由辅助源提供。")
 
@@ -489,7 +484,7 @@ def program_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
 
-# ---- 2.2 运行时数据目录（程序目录 temp，退出清理） ----
+# ---- 2.2 目录可写性探测 ----
 
 
 def _dir_writable(d):
@@ -503,42 +498,6 @@ def _dir_writable(d):
         return True
     except Exception:
         return False
-
-
-def _rmtree(path):
-    """静默删除目录树（失败不抛异常）"""
-    try:
-        shutil.rmtree(path, ignore_errors=True)
-    except Exception:
-        pass
-
-
-def init_runtime_dir():
-    r"""
-    启动时初始化运行时数据目录，并清理上次进程残留：
-      1) 优先 程序目录\temp\data；
-      2) 程序目录不可写（如放在 Program Files）时退化到
-         %LOCALAPPDATA%\Temp\ZhengJianHaoGenerator\data；
-    每次启动都先清空旧 data 目录，避免沿用上次异常退出的残留数据。
-    """
-    global RUNTIME_ROOT, DATA_DIR
-    root = os.path.join(program_dir(), "temp")
-    if not _dir_writable(root):
-        root = os.path.join(os.environ.get("LOCALAPPDATA")
-                            or os.path.expanduser("~"), "Temp", APP_NAME)
-        if not _dir_writable(root):
-            root = os.path.join(tempfile.gettempdir(), APP_NAME)
-            _dir_writable(root)
-    data = os.path.join(root, "data")
-    if os.path.isdir(data):
-        _rmtree(data)                      # 上次异常退出的残留
-    try:
-        os.makedirs(data, exist_ok=True)
-    except Exception:
-        pass
-    RUNTIME_ROOT, DATA_DIR = root, data
-    init_update_dir()
-    return data
 
 
 # ---- 2.2b 用户指定的保存文件夹（更新数据 + 生成的证件照） ----
@@ -661,29 +620,11 @@ def update_data_dir():
     return UPD_DIR
 
 
-def cleanup_runtime_dir():
-    """正常退出：删除 data 与整个 temp 运行时目录（目录混有用户文件则保留）"""
-    try:
-        if DATA_DIR and os.path.isdir(DATA_DIR):
-            _rmtree(DATA_DIR)
-        if RUNTIME_ROOT and os.path.isdir(RUNTIME_ROOT):
-            os.rmdir(RUNTIME_ROOT)         # 仅空目录可删，非空时自动跳过
-    except Exception:
-        pass
-
-
-def user_data_dir():
-    r"""运行时数据目录（V2.9：程序目录 temp\data，退出自动清理）"""
-    if not DATA_DIR:
-        init_runtime_dir()
-    return DATA_DIR
-
-
 # ---- 2.3 数据文件定位 ----
 
 
 def data_path(name):
-    """数据文件查找顺序：用户保存文件夹的更新数据 -> 运行时数据目录 -> 打包内置资源 -> 源码目录"""
+    """数据文件查找顺序：用户保存文件夹的更新数据 -> 打包内置资源 -> 源码目录"""
     try:
         d = update_data_dir()
         if d:
@@ -692,9 +633,6 @@ def data_path(name):
                 return up
     except Exception:
         pass
-    up = os.path.join(user_data_dir(), name)
-    if os.path.exists(up):
-        return up
     return resource_path(name)
 
 
@@ -839,10 +777,10 @@ def reload_nations():
 
 
 # ---- 3.3 启动即加载（必须在界面构建之前执行） ----
-# V2.9：启动即初始化运行时数据目录（程序目录 temp\data），顺带清理上次异常退出的残留
-# V3.2.0：先恢复上次选择的保存文件夹，再初始化运行时目录 / 更新数据目录
+# V3.2.0：先恢复上次选择的保存文件夹，再初始化更新数据目录
+# 启动不再创建程序目录 temp 等任何临时目录，只在已指定保存文件夹时沿用其 data 目录
 init_save_root()
-init_runtime_dir()
+init_update_dir()
 
 reload_regions()
 reload_banks()
@@ -900,12 +838,6 @@ def create_social_credit(area6=""):
     return code + C18
 
 
-def Org_code():
-    """生成 8 位-1 位格式的组织机构代码，如 12345678-X"""
-    org_code = create_organization().replace("-", "")
-    return org_code[:8] + "-" + org_code[-1]
-
-
 # ---- 4.2 营业执照注册号（15 位，ISO 7064 MOD 11-2） ----
 
 
@@ -926,14 +858,6 @@ def biz_check_code(body14):
     if n == 1:
         return "0"
     return str(11 - n)
-
-
-def biz_verify(code15):
-    """校验 15 位营业执照注册号：长度、纯数字、校验位一致"""
-    code15 = str(code15 or "").strip()
-    if len(code15) != 15 or not code15.isdigit():
-        return False
-    return biz_check_code(code15[:14]) == code15[-1]
 
 
 def create_business_license(area6=""):
@@ -999,13 +923,6 @@ def valid_date(y, m, d):
         return True
     except ValueError:
         return False
-
-
-def random_birthday():
-    """随机生日（1960-01-01 ~ 2005-12-31），8 位 YYYYMMDD"""
-    start = date(1960, 1, 1)
-    span = (date(2005, 12, 31) - start).days
-    return (start + timedelta(days=random.randint(0, span))).strftime("%Y%m%d")
 
 
 def normalize_birth(raw):
@@ -1103,14 +1020,6 @@ def luhn_digit(body):
                 d -= 9
         total += d
     return str((10 - total % 10) % 10)
-
-
-def luhn_valid(num):
-    """校验完整卡号的 Luhn 校验位"""
-    num = str(num or "").strip()
-    if not num.isdigit() or len(num) < 8:
-        return False
-    return luhn_digit(num[:-1]) == num[-1]
 
 
 def create_bank_card(bank_code="", card_type=""):
@@ -2131,7 +2040,6 @@ _ID_PHOTO_CUSTOM = {}
 
 # V3.1.4：照片输入项并入主界面后使用的固定文案
 PHOTO_PATH_DEFAULT = "（内置默认头像 ico.ico）"
-PHOTO_SEX_AUTO = "自动（由号码反解）"
 
 
 def _valid_idn(v):
@@ -2266,7 +2174,6 @@ def _pick_avatar():
 def _clear_avatar():
     """恢复使用内置默认头像 ico.ico。"""
     photo_path_var.set(PHOTO_PATH_DEFAULT)
-
 
 
 def _parse_birth(text):
@@ -2520,36 +2427,6 @@ def printtext6():
 
 
 # ---- 7.5 结果框清空 ----
-
-
-def deleteValue1():
-    """清空统一社会信用代码结果框"""
-    EditText.delete(1.0, END)
-
-
-def deleteValue2():
-    """清空组织机构代码结果框"""
-    EditText1.delete(1.0, END)
-
-
-def deleteValue3():
-    """清空身份证号码结果框"""
-    EditText2.delete(1.0, END)
-
-
-def deleteValue4():
-    """清空营业执照注册号结果框"""
-    EditText3.delete(1.0, END)
-
-
-def deleteValue5():
-    """清空手机号码结果框"""
-    EditText4.delete(1.0, END)
-
-
-def deleteValue6():
-    """清空银行卡号结果框"""
-    EditText5.delete(1.0, END)
 
 
 # ---- 7.6 地区三级联动 ----
@@ -2901,139 +2778,6 @@ def bank_hint_update(text=None):
         bank_hint.configure(fg=SUB)
 
 
-class BankSearch:
-    """可手输的银行模糊搜索控件：输入即过滤 + 下拉候选浮层"""
-
-    ROW_H = 23
-    MAX_ROWS = 8
-
-    def __init__(self, parent, x, y, w, h, var):
-        self.var = var
-        self.pop = None
-        self.listbox = None
-        self.frame = Frame(parent, bg="#F7FAFD",
-                           highlightbackground=CARD_BD, highlightthickness=1)
-        self.frame.place(x=sp(x), y=sp(y), width=sp(w), height=sp(h))
-        self.entry = Entry(self.frame, textvariable=var, bd=0, relief="flat",
-                           bg="#F7FAFD", fg=TXT, insertbackground=TXT,
-                           font=(F_UI, FS(9)))
-        self.entry.place(x=sp(8), y=sp(4), width=sp(w) - sp(46), height=sp(h) - sp(9))
-        self.arrow = Label(self.frame, text="▾", bg="#F7FAFD", fg=SUB,
-                           font=(F_UI, FS(9)), cursor="hand2")
-        self.arrow.place(x=sp(w) - sp(34), y=sp(2), width=sp(30), height=sp(h) - sp(4))
-        self.entry.bind("<KeyRelease>", self._on_key)
-        self.entry.bind("<Button-1>", lambda e: self._on_click())
-        self.entry.bind("<Down>", self._on_down)
-        self.entry.bind("<Return>", self._on_return)
-        self.entry.bind("<Escape>", lambda e: self.hide())
-        self.entry.bind("<FocusOut>", lambda e: window.after(200, self._auto_hide))
-        self.arrow.bind("<Button-1>", lambda e: self._on_arrow())
-
-    def _ensure_popup(self):
-        if self.pop is not None:
-            return
-        self.pop = Toplevel(window)
-        self.pop.overrideredirect(True)
-        self.pop.configure(bg=CARD_BD)
-        try:
-            self.pop.attributes("-topmost", True)
-        except Exception:
-            pass
-        self.listbox = Listbox(self.pop, bd=0, highlightthickness=0,
-                               bg=CARD, fg=TXT, font=(F_UI, FS(9)),
-                               activestyle="none", selectbackground=PRIMARY,
-                               selectforeground="#FFFFFF")
-        self.listbox.pack(fill="both", expand=True, padx=1, pady=1)
-        self.listbox.bind("<ButtonRelease-1>", self._on_pick)
-        self.listbox.bind("<Return>", self._on_pick)
-        self.listbox.bind("<Escape>",
-                          lambda e: (self.hide(), self.entry.focus_set()))
-
-    def show(self):
-        items = bank_names(self.var.get())
-        if len(items) <= 1:
-            self.hide()
-            return
-        self._ensure_popup()
-        self.listbox.delete(0, END)
-        for it in items[:120]:
-            self.listbox.insert(END, it)
-        rows = min(len(items), self.MAX_ROWS)
-        px = self.frame.winfo_rootx()
-        py = self.frame.winfo_rooty() + self.frame.winfo_height()
-        self.pop.geometry("%dx%d+%d+%d" % (self.frame.winfo_width(),
-                                           sp(self.ROW_H) * rows + 2, px, py))
-        self.pop.deiconify()
-        self.pop.lift()
-
-    def hide(self):
-        if self.pop is not None:
-            try:
-                self.pop.withdraw()
-            except Exception:
-                pass
-
-    def _auto_hide(self):
-        try:
-            focus = window.focus_get()
-        except Exception:
-            focus = None
-        if focus is not None and focus is self.listbox:
-            return
-        self.hide()
-
-    def _on_click(self):
-        if self.var.get() == RANDOM_TEXT:
-            self.entry.select_range(0, END)
-        self.entry.focus_set()
-        self.show()
-
-    def _on_key(self, event=None):
-        if event is not None and event.keysym in ("Up", "Down", "Return", "Escape",
-                                                  "Tab", "Shift_L", "Shift_R",
-                                                  "Control_L", "Control_R",
-                                                  "Left", "Right", "Home", "End"):
-            return None
-        self.show()
-        bank_hint_update()
-        return None
-
-    def _on_down(self, event=None):
-        self.show()
-        if self.listbox is not None and self.listbox.size() > 0:
-            self.listbox.focus_set()
-            self.listbox.selection_clear(0, END)
-            self.listbox.selection_set(0)
-            self.listbox.activate(0)
-        return "break"
-
-    def _on_return(self, event=None):
-        items = bank_names(self.var.get())
-        if len(items) > 1:
-            self.var.set(items[1])
-        self.hide()
-        bank_hint_update()
-        self.entry.icursor(END)
-        return "break"
-
-    def _on_pick(self, event=None):
-        if self.listbox is not None:
-            sel = self.listbox.curselection()
-            if sel:
-                self.var.set(self.listbox.get(sel[0]))
-        self.hide()
-        bank_hint_update()
-        self.entry.focus_set()
-        self.entry.icursor(END)
-
-    def _on_arrow(self, event=None):
-        if self.pop is not None and self.pop.winfo_viewable():
-            self.hide()
-        else:
-            self.entry.focus_set()
-            self.show()
-
-
 # ---- 7.9 全局重置 ----
 
 
@@ -3143,15 +2887,6 @@ def tip_scroll():
 # ---- 8.1 内置数据与本地更新文件状态 ----
 
 
-def _file_mdate(name):
-    """数据文件修改日期（取自运行时目录或内置资源）"""
-    try:
-        p = data_path(name)
-        return time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(p)))
-    except Exception:
-        return "—"
-
-
 def _read_json_file(path):
     """读取指定路径的 JSON 文件，失败返回 None"""
     try:
@@ -3191,11 +2926,7 @@ def runtime_file(name):
                 return p
     except Exception:
         pass
-    try:
-        p = os.path.join(user_data_dir(), name)
-    except Exception:
-        return ""
-    return p if os.path.exists(p) else ""
+    return ""
 
 
 def current_date(name):
@@ -3276,22 +3007,6 @@ def offline_baseline_note(one_line=False):
         return "当前生效：程序内置数据（区划 %s、银行 %s、号段 %s、民族 %s）" % dates
     return ("当前生效：程序内置数据（区划 %s、银行 %s、号段 %s、民族 %s）；"
             "联网更新为可选增强，断网直接使用内置版本。" % dates)
-
-
-def baseline_status_text():
-    """整体数据状态（关于窗口用）"""
-    sts = [data_status(n) for n in DATA_FILES]
-    if "已更新" in sts:
-        return "本机联网更新数据与内置版本存在差异，当前按更新数据生效。"
-    if "一致" in sts:
-        return "内置数据与本机联网更新后的版本已比对一致（地区 31 省 / 342 市 / %d 个区县、"\
-               "银行 %d 家 / %d 个 BIN、号段 %d 个、民族 %d 个）。" % (
-                   len(ALL_DISTRICT_CODES), len(BANKS), bins_total_all(), seg_total_all(),
-                   len(NATIONS))
-    return "当前使用程序内置数据（地区 31 省 / 342 市 / %d 个区县、银行 %d 家 / %d 个 BIN、"\
-           "号段 %d 个、民族 %d 个）；联网更新为可选增强，随时可在「数据更新」中刷新。" % (
-               len(ALL_DISTRICT_CODES), len(BANKS), bins_total_all(), seg_total_all(),
-               len(NATIONS))
 
 
 # ---- 8.2 数据来源窗口 ----
@@ -3614,7 +3329,7 @@ def data_manager():
 def restore_bundled_data():
     """清理本机联网更新的数据文件，回到随程序内置版本；返回被清理的文件名列表"""
     removed = []
-    for base in (update_data_dir(), user_data_dir()):
+    for base in (update_data_dir(),):
         if not base:
             continue
         for n in DATA_FILES:
@@ -3676,6 +3391,11 @@ def about_text():
 生成统一社会信用代码、营业执照注册号、组织机构代码、居民身份证号、手机号、
 银行卡号这六类“格式合法”的随机号码，用于软件测试、系统联调、数据脱敏演示。
 所有号码均为随机虚构，不代表任何真实主体或真实账户。
+
+【V3.2.1 更新】
+1. 启动不再创建 temp：取消程序目录下的 temp 运行时目录与可写性探测文件
+   （.write_test）。程序目录始终保持只读，正常退出、异常退出都不留任何残留文件夹；
+2. 代码清理：删除全项目死代码、失效常量与未用导入，界面与功能不变。
 
 【V3.2.0 更新】
 1. 保存位置由用户指定：联网更新的四类数据与生成的证件照统一写入右上「保存位置」
@@ -4160,8 +3880,8 @@ Label(card3, text="日", font=(F_UI, FS(8)), bg=CARD, fg=SUB
 # sp(256)~sp(312) 之间留出 sp(8) 间隙，性别框不再压住「民族」、签发机关框不再压住「有效期限」。
 spread_label(card3, "性别", 16, 161, LB, size=9)
 sex_var = StringVar(value=RANDOM_TEXT)
-sex_box = make_combo(card3, sex_var, [RANDOM_TEXT, "男", "女"],
-                     GRID_G2[0][0], 146, GRID_G2[0][1], h=BOX_H)
+make_combo(card3, sex_var, [RANDOM_TEXT, "男", "女"],
+          GRID_G2[0][0], 146, GRID_G2[0][1], h=BOX_H)
 photo_nation_var = StringVar(value=_ID_PHOTO_CUSTOM.get("nation", "汉"))
 spread_label(card3, "民族", 256, 161, LB, size=9)
 nation_box = make_combo(card3, photo_nation_var, NATIONS,
@@ -4320,9 +4040,9 @@ bank_box = make_combo(cardBank, bank_var, bank_names(), GRID_L, 32, GRID_W1)
 bank_box.bind("<<ComboboxSelected>>", lambda e: bank_hint_update())
 spread_label(cardBank, "卡类型", 16, 82, 52, size=9)
 card_type_var = StringVar(value=RANDOM_TEXT)
-type_box = make_combo(cardBank, card_type_var,
-                      [RANDOM_TEXT, "借记卡", "信用卡", "准贷记卡", "预付费卡"],
-                      GRID_L, 68, GRID_W1)
+make_combo(cardBank, card_type_var,
+           [RANDOM_TEXT, "借记卡", "信用卡", "准贷记卡", "预付费卡"],
+           GRID_L, 68, GRID_W1)
 spread_label(cardBank, "银行卡号", 16, 120, 52, size=9)
 EditText5 = out_box(cardBank, 116, 104, 272, 32, right=488)
 bank_hint = Label(cardBank, textvariable=bank_hint_var, font=(F_UI, FS(7)),
@@ -4331,8 +4051,6 @@ bank_hint = Label(cardBank, textvariable=bank_hint_var, font=(F_UI, FS(7)),
 # Label 本身不上布局，仅作为文案与颜色状态的载体供浮层读取。
 for _w in (bank_box, EditText5):
     bind_tip(_w, bank_hint_var, fg=lambda: bank_hint.cget("fg"))
-
-
 
 
 # ---- 9.6 各卡片生成按钮 ----
@@ -4618,8 +4336,8 @@ window.bind("<Configure>", _on_resize)
 
 
 # ---- 10.1 退出清理、首屏刷新与事件循环 ----
-# 退出时清理运行时临时目录（正常退出路径）
-window.protocol("WM_DELETE_WINDOW", lambda: (cleanup_runtime_dir(), window.destroy()))
+# 退出时无需清理临时目录（启动已不再创建）
+window.protocol("WM_DELETE_WINDOW", window.destroy)
 
 refresh_area()
 on_prov_change()

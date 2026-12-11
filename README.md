@@ -1,4 +1,4 @@
-# 证件号生成器 V3.2.0
+# 证件号生成器 V3.2.1
 
 [![Build EXE](https://github.com/w5456448820/id-number-generator/actions/workflows/build.yml/badge.svg)](https://github.com/w5456448820/id-number-generator/actions/workflows/build.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
@@ -15,7 +15,7 @@
 
 ## 下载即用
 
-从 [Releases](https://github.com/w5456448820/id-number-generator/releases/latest) 下载 `IDNumberGenerator-v3.2.0.exe`（按 tag 命名，PyInstaller 单文件），双击运行，无需安装 Python。
+从 [Releases](https://github.com/w5456448820/id-number-generator/releases/latest) 下载 `IDNumberGenerator-v3.2.1.exe`（按 tag 命名，PyInstaller 单文件），双击运行，无需安装 Python。
 
 - 文件约 33 MB，Windows 10 / 11（x64）
 - 无数字签名，首次运行可能触发 SmartScreen 提示，选择"更多信息 → 仍要运行"
@@ -66,6 +66,7 @@
 | --- | --- |
 | 内置离线 + 可选联网双模 | 四类数据随程序内置，**断网、无外网环境下同样可生成全部六类号码**；点「立即更新」才联网刷新。V3.1.7 起由原先 `OFFLINE_ONLY = True` 硬关网络改为 `NET_UPDATE_ENABLED = True`，并新增网络可达性预探测（`raw.githubusercontent.com` / `www.mca.gov.cn` 的 443 端口，2 秒超时），不可达直接回落内置数据 |
 | 保存位置（V3.2.0） | 联网更新的四类数据与生成的证件照统一写入右上「保存位置」所选文件夹：数据 → **`<所选文件夹>\data`**，证件照 → **`<所选文件夹>\photos`**；选择结果记在 `%LOCALAPPDATA%\ZhengJianHaoGenerator\config.json`，下次启动沿用，可随时点「保存位置」更换。**未指定保存文件夹时不做任何隐式写入**——点「立即更新」或「生成图片」先提示选择，取消即不执行（V3.0~V3.1.6 曾用程序目录 `temp\data` + 退出删除，V3.1.7~V3.1.12 固定写 `%LOCALAPPDATA%`） |
+| 运行目录（V3.2.1） | **启动不创建任何临时文件夹**：已取消程序目录下的 `temp` 运行时目录与可写性探测文件 `.write_test`，程序目录保持只读，正常退出与异常退出均不留残留；本版同时清理全项目死代码、失效常量与未用导入，界面与功能不变 |
 | 数据窗口 | 标题「数据来源与联网更新」，列改为「数据类别 / 来源名称 / 来源链接 / 来源性质 / 记录数 / 生效版本日期」；来源地址以表格列形式紧随「来源名称」，过长地址自动折行、点击即打开完整链接（窗口由 620 加宽至 842），含「立即更新」「恢复内置数据」「打开数据目录」三个按钮，并显示当前生效的是内置数据还是本机更新数据；V3.2.0 起「打开数据目录」指向 `<所选文件夹>\data`，未指定保存文件夹时先弹窗要求选择 |
 | 离线开关 | 环境变量 `ZJH_OFFLINE=1` 强制离线（完全不发起网络请求）、`=0` 强制允许联网，缺省为允许联网；便于内网部署与排障 |
 | 更新安全策略 | 行政区划抓取解析国家民政部官网，民族代码表以国标为基准、银行卡 BIN 与手机号段取辅助开源库；民族解析出 < 56 项或缺关键民族视为不完整并放弃写入；手机号段优先取压缩库 `phone2region.zdb`（约 1 MB，程序内解析），失败切换镜像重试，仍失败回退全量文本源；每次下载校验长度与数据结构，手机号段少于 3 万条、区划解析出的省级少于 25 个均视为不完整并放弃写入，确保现有数据不被覆盖 |
@@ -74,7 +75,7 @@
 
 **方式一：直接用 exe（真正不依赖本机环境，推荐）**
 
-即上面「下载即用」的 `IDNumberGenerator-v3.2.0.exe`，解释器、pillow、四份数据、底图字体全部打进单文件，双击即用。
+即上面「下载即用」的 `IDNumberGenerator-v3.2.1.exe`，解释器、pillow、四份数据、底图字体全部打进单文件，双击即用。
 
 **方式二：离线启动器（不联网、不装包、不改系统环境；仅需本机有 Python 3.8+）**
 
@@ -116,10 +117,9 @@ pyinstaller --onefile --noconsole ^
   --hidden-import=PIL.Image ^
   --hidden-import=PIL.ImageDraw ^
   --hidden-import=PIL.ImageFont ^
-  --hidden-import=PIL.ImageChops ^
   --hidden-import=PIL.ImageFilter ^
   --hidden-import=PIL.ImageStat ^
-  --name "证件号生成器V3.2.0" ^
+  --name "证件号生成器V3.2.1" ^
   id_generator.py
 ```
 
@@ -127,14 +127,14 @@ pyinstaller --onefile --noconsole ^
 >
 > `--hidden-import=idphoto*` 也**不可省略**：主程序把 `import idphoto` 放在 `try` 里，只靠静态分析有漏收风险（表现为 exe 能启动、但点「身份证图片」提示模块未加载）。
 >
-> 本地脚本产物名为 `证件号生成器V3.2.0.exe`（沿用 V2.9.5 命名格式）；GitHub Actions 云端产物名为 `IDNumberGenerator-v3.2.0.exe`，两者程序完全一致。
+> 本地脚本产物名为 `证件号生成器V3.2.1.exe`（沿用 V2.9.5 命名格式）；GitHub Actions 云端产物名为 `IDNumberGenerator-v3.2.1.exe`，两者程序完全一致。
 >
 > 打包为单文件后，照片与联网更新数据都写入用户在「保存位置」选定的文件夹（`photos\` 与 `data\`），不受 exe 所在位置影响；只有保存位置配置本身写在 `%LOCALAPPDATA%\ZhengJianHaoGenerator\config.json`。
 
 ## 项目结构
 
 ```
-├── id_generator.py                       # 主程序（V3.2.0，六类号码 + 界面 + 证件信息与抠图设置 + 保存位置）
+├── id_generator.py                       # 主程序（V3.2.1，六类号码 + 界面 + 证件信息与抠图设置 + 保存位置）
 │                                         #   版本号唯一来源：APP_VERSION 常量
 ├── idphoto/                              # 身份证照片生成（原 idcardgenerator）
 │   ├── __init__.py
@@ -198,6 +198,7 @@ pyinstaller --onefile --noconsole ^
 | V3.1.11 | ① **数据来源窗口遮挡修复 + 有效期限规范化**——数据窗口离线说明改为按 `winfo_reqheight()` 动态重排（`relayout_offline()`），不再固定高度裁字；有效期限输入新增 `normalize_life()` 自动格式化为 `YYYY.MM.DD-YYYY.MM.DD` / `YYYY.MM.DD-长期`（回车与失焦均触发）；② **文案收敛**——“当前生效”改单行、删除联网/离线双模前缀与红框内常驻灰色状态句，状态行仅在更新/离线/无网/恢复时临时显示；③ **民族纳入数据更新体系**——新增内置 `nations.json`（GB/T 3304-1991，56 项），民族由硬编码下拉扩展为可联网更新的第四类数据，`NATION_GH_PATHS` 双源、旧用字「毛难族」「崩龙族」归一，解析不足 56 项或缺关键民族即放弃写入；④ **官方为主口径 + 来源链接列**——四类数据统一按 官方 / 官方+辅助 / 辅助补充 / 辅助 四档标注（`SOURCE_POLICY` / `TIER_TEXT` / `TIER_LEGEND`），数据窗口表格由 5 列扩为 6 列、新增「来源链接」列紧随「来源名称」，过长地址自动折行（最多两行）且点击打开完整链接，窗口 620 → 842 加宽，顶部说明 / 图例 / 离线卡片 / 状态行 / 按钮组全部按新宽度自适应；关于窗口、底部声明、README 同步该口径 |
 | V3.1.12 | ① **跨列遮挡修复**——身份证卡两列共用 `GRID_G2`，首列输入框右缘原为 `sp(294)`、压进右列标签槽 `sp(256)~sp(312)`：性别下拉展开列表遮住「民族」输入框、签发机关提示盖住「有效期限」标签；首列右缘收敛到 `sp(132)`，两列互不侵占；② **住址行下移**——「住址」与「签发机关 + 有效期限」互换，住址整行紧邻号码结果行，右侧无悬空标签；③ **提示各归其位**——地址码提示原错挂在出生日期行，现迁回地区行（`area_hint_var`，随所选区县实时刷新为「地址码 xx · 省 / 市 / 区可下拉可手输」），出生日期行固定为「年 / 月 / 日可手输，留空随机」，两处浮层互不污染 |
 | V3.2.0 | ① **保存位置由用户指定**——联网更新的四类数据与生成的证件照不再固定写到 `%LOCALAPPDATA%` 或程序目录，统一落到用户所选文件夹：数据 → `<所选文件夹>\data`，证件照 → `<所选文件夹>\photos`；选择结果记在 `%LOCALAPPDATA%\ZhengJianHaoGenerator\config.json`（`load_config` / `save_config` / `save_root` / `set_save_root`），下次启动沿用，可随时更换；**未指定保存文件夹时不做任何隐式写入**——「立即更新」「生成图片」「打开数据目录」均先弹窗要求选择，取消即不执行并给出状态提示；② **界面入口**——标题栏新增「保存位置」按钮，身份证卡说明行实时显示当前保存位置（未指定时显示「→ 未指定保存位置」，已指定时显示 `…\photos` 短路径）；③ **版本号规则改为满 9 进 1**——主版本 / 次版本 / 修订号任一位超过 9 即向高位进位（3.1.9 → 3.2.0，3.9.9 → 4.0.0），本版由 3.1.12 进位为 3.2.0 |
+| V3.2.1 | ① **启动不再产生 temp**——用户反馈启动后程序目录多出 `temp` 文件夹，根因是 V2.8 遗留的运行时目录机制：`init_runtime_dir()` 启动即在程序目录建 `temp\data` 并写 `.write_test` 探测可写、退出时 `cleanup_runtime_dir()` 删除，V3.2.0 改为用户指定保存位置后该目录已无任何实际写入，只剩副作用，异常退出还会残留；本版直接删除 `RUNTIME_ROOT` / `DATA_DIR` / `init_runtime_dir()` / `cleanup_runtime_dir()` / `user_data_dir()` / `_rmtree()`，启动流程改为 `init_save_root()` → `init_update_dir()`，`data_path()` / `runtime_file()` 只查用户保存文件夹的更新数据再回落内置资源，`restore_bundled_data()` 只清 `<所选文件夹>\data`，退出直接 `window.destroy`；② **冗余代码清理**——删除全项目死代码（`deleteValue1`~`deleteValue6`、`Org_code`、`biz_verify`、`random_birthday`、`luhn_valid`、`class BankSearch`、`_file_mdate`、`baseline_status_text` 等 16 处顶层定义）、失效常量（`MCA_SOURCE`、`MCA_SOURCE_DETAIL`、`TIER_DEFAULT`、`PHOTO_SEX_AUTO`）与未用导入（`time`、`shutil`、`tempfile`、`PIL.ImageChops` 等），pyflakes 真实问题 0、零引用顶层定义 0，六类生成与 `reset_all` 自测通过 |
 
 ## 数据来源与联网更新
 
@@ -228,6 +229,7 @@ pyinstaller --onefile --noconsole ^
 | V3.1.11 | `证件号生成器V3.1.11.exe`（44,925,762 字节，约 42.8 MB，SHA256 `5D31BBA5CE9B8A406708033B26608ADC440B6714DFF54E2B4190C3F989FA44F1`）：本地 `--onefile --noconsole` 构建，启动冒烟测试 10 秒进程存活；数据来源窗口 1684 × 924（200% DPI），6 列表格（含「来源链接」列）文字无裁切、民族国标超长地址折两行完整显示、底部四按钮居中；`nations.json` 随包内置 |
 | V3.1.12 | `证件号生成器V3.1.12.exe`（44,926,530 字节，约 42.8 MB，SHA256 `F220438FA5AAED624C773EA32C7853B6DDB3A6DCC51766AC7DA503B267C2685F`）：本地 `--onefile --noconsole` 构建，启动冒烟测试 10 秒进程存活；性别下拉展开列表右边界停在「民族」标签左侧、民族输入框完整可见，出生日期与地区提示浮层各归其位、均未压住字段；住址行位于签发机关行下方 |
 | V3.2.0 | `证件号生成器V3.2.0.exe`（44,935,323 字节，约 42.9 MB，SHA256 `A419BEBBE9B5FA4D3F378CE6862ACDA2752B5642E03257C84062CD53D4DA924B`）：本地 `--onefile --noconsole` 构建（PyInstaller 6.22.3 + Python 3.11.8，spec `证件号生成器V3.2.0.spec`），启动冒烟测试进程存活、窗口标题实测「证件号生成器 V3.2.0」；标题栏四按钮实测为「保存位置 / 数据更新 / 关于 / 重置」，身份证卡说明行在未指定与已指定两种状态下均无溢出，数据来源窗口底部四个按钮完整可见，关于窗口含【V3.2.0 更新】段 |
+| V3.2.1 | `证件号生成器V3.2.1.exe`（44,921,103 字节，约 42.8 MB，SHA256 `EB708D72CED1ED10EBF095C7EE858484697EACBD0FFCF42D34DF7269A821A3C1`）：本地 `--onefile --noconsole` 构建（PyInstaller 6.22.3 + Python 3.11.8，spec `证件号生成器V3.2.1.spec`），构建返回码 0、耗时约 30 秒；冒烟测试窗口标题实测「证件号生成器 V3.2.1」、进程存活；**启动前后程序目录与 `%LOCALAPPDATA%\Temp` 均未产生 `temp` 或 `ZhengJianHaoGenerator` 目录**，退出后同样不残留；关于窗口含【V3.2.1 更新】与【V3.2.0 更新】两段；`py_compile` 通过、pyflakes 真实问题 0 |
 
 ## 自动打包（GitHub Actions）
 
