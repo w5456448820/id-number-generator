@@ -30,7 +30,8 @@ V2.5 企业类号码独立地区；V2.6 三类企业号码合并为同一区域�
 文字发虚缩得过头的问题，最小客户区改为基准的 72%，
 字号随窗口缩放，标签分散对齐字距随字号重算；V3.1.6 版本号收敛到唯一常量
 APP_VERSION（界面 / 构建 / 说明统一）、界面基准宽度 560 → 660、证件照分区与身份证
-卡上半区共用性别与出生日期控件（仅用于测试，禁止伪造证件）。
+卡上半区共用性别与出生日期控件（仅用于测试，禁止伪造证件）；V3.1.10 底部声明的
+浮动全文改为跟随鼠标指针定位，指针移动时浮层连续平移、贴边只做收敛。
 
 【用途声明】本程序生成的号码均为随机虚构，仅供软件开发测试、系统联调、
 数据脱敏演示等合法场景使用。严禁用于伪造证件、冒用他人身份、绕过实名认证
@@ -88,7 +89,7 @@ from tkinter import font as tkfont
 # 程序内所有可见版本号一律引用这两个常量，禁止再写裸字符串，避免出现
 # 「界面 V3.1、构建产物 3.1.1、源码注释 V3.1.5」这类多轨并存。
 # -----------------------------------------------------------------------------
-APP_VERSION = "3.1.9"                # 语义版本号：exe / spec / README / 关于窗口
+APP_VERSION = "3.1.10"               # 语义版本号：exe / spec / README / 关于窗口
 APP_VERSION_TAG = "V" + APP_VERSION  # 界面显示用（带 V 前缀）
 
 
@@ -1495,14 +1496,16 @@ def _tip_popup():
     return top, lbl
 
 
-def bind_tip(widget, text, fg=None, wrap=None, press_show=False, prefer_up=False):
+def bind_tip(widget, text, fg=None, wrap=None, press_show=False, prefer_up=False,
+             follow=False):
     """给字段名 / 表单控件 / 长文本条绑定浮动说明。
 
     text 可为字符串或 StringVar（随内容实时刷新，如银行匹配提示、地址码提示）；
     fg 可为颜色字符串或返回颜色的函数（如成功 / 失败变色）；
     wrap 为浮层换行宽度（逻辑像素），长文本（如底部声明）传入较大值时按该宽度折行；
     press_show=True 时鼠标按下 / 拖选也浮出（底部声明用），默认按下即收起（输入框点选时让位）；
-    prefer_up=True 时优先浮在控件上方（贴在窗口底部的声明条用，避免浮层掉出窗口外）。
+    prefer_up=True 时优先浮在控件上方（贴在窗口底部的声明条用，避免浮层掉出窗口外）；
+    follow=True 时浮层位置跟随鼠标指针（默认落在指针右上方，随指针移动实时刷新）。
     """
     def _pointer_inside():
         """指针当前是否仍在该控件（含 ttk 内部子控件）上。"""
@@ -1536,13 +1539,28 @@ def bind_tip(widget, text, fg=None, wrap=None, press_show=False, prefer_up=False
         x = widget.winfo_rootx()
         y = widget.winfo_rooty() + widget.winfo_height() + sp(4)
         sw, sh = window.winfo_screenwidth(), window.winfo_screenheight()
-        if prefer_up:
+        if follow:
+            # 跟随鼠标：浮层水平中心对齐指针（指针不被遮挡，浮层随指针平移），
+            # 垂直方向浮在指针上方 sp(14)，贴边只做收敛不做翻转，避免跳位。
+            px, py = window.winfo_pointerxy()
+            x = px - w // 2
+            y = py - h - sp(14)
+            if x + w > sw - sp(8):
+                x = max(sp(8), sw - sp(8) - w)
+            if x < sp(8):
+                x = sp(8)
+            if y < sp(8):
+                y = py + sp(20)
+        elif prefer_up:
             # 贴底的声明条：默认浮在控件上方，保证浮层完整落在窗口内
             y = max(sp(8), widget.winfo_rooty() - h - sp(6))
         if x + w > sw - sp(8):
             x = max(sp(8), sw - sp(8) - w)
         if y + h > sh - sp(8):
-            y = max(sp(8), widget.winfo_rooty() - h - sp(4))
+            if follow:
+                y = max(sp(8), sh - sp(8) - h)
+            else:
+                y = max(sp(8), widget.winfo_rooty() - h - sp(4))
         top.geometry("+%d+%d" % (x, y))
         top.deiconify()
         TIP_POP["owner"] = widget
@@ -1565,6 +1583,12 @@ def bind_tip(widget, text, fg=None, wrap=None, press_show=False, prefer_up=False
         widget.bind("<Enter>", _show, add="+")
     except Exception:
         pass
+    if follow:
+        # 跟随指针：指针在控件内移动时同步重新定位浮层
+        try:
+            widget.bind("<Motion>", _show, add="+")
+        except Exception:
+            pass
     if press_show:
         # 按下 / 按住拖动（等于“鼠标选中”这段长文本）都保持浮层可见，
         # 松开不主动收起，指针移出控件时再隐藏，避免读到一半闪烁。
@@ -3785,7 +3809,10 @@ tip_canvas.bind("<Leave>", lambda e: tip_paused.__setitem__(0, False))
 # V3.1.9：声明在鼠标选中时浮出完整全文 —— 悬停 / 按下 / 拖选均弹出浮层展示 TIP_TEXT 全部内容，
 # 浮层按 sp(760) 折行（约 3 行），不受底部滚动区 sp(20) 的高度限制；指针移出后自动收起。
 # 浮层为独立 Toplevel，不改变滚动区本体尺寸与滚动节奏，不影响其它任何输入输出控件。
-bind_tip(tip_canvas, TIP_TEXT, fg=DANGER, wrap=760, press_show=True, prefer_up=True)
+# V3.1.9.x：浮层位置改为跟随鼠标指针（follow=True），随指针在声明条上移动实时浮动，
+# 不再固定贴在控件上方 / 下方，避免指针位置与浮层位置脱节。
+bind_tip(tip_canvas, TIP_TEXT, fg=DANGER, wrap=760, press_show=True, prefer_up=True,
+         follow=True)
 
 
 # ---- 9.12 窗口手动调整大小（可拉伸 + 全界面按比例重排） ----
