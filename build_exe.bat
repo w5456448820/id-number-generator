@@ -3,7 +3,7 @@ chcp 65001 >nul
 setlocal enabledelayedexpansion
 
 REM 证件号生成器 V3.1.7 一键打包脚本
-REM 产物：dist\IDNumberGenerator-3.1.7.exe
+REM 产物：dist\证件号生成器V3.1.7.exe
 REM 注意：idphoto\usedres（身份证底图与字体）必须随包携带，勿删 --add-data 该行
 
 where python >nul 2>nul
@@ -39,15 +39,15 @@ python -m PyInstaller --noconfirm --clean --onefile --noconsole ^
   --hidden-import=PIL.ImageChops ^
   --hidden-import=PIL.ImageFilter ^
   --hidden-import=PIL.ImageStat ^
-  --name "IDNumberGenerator-3.1.7" ^
+  --name "证件号生成器V3.1.7" ^
   id_generator.py
 
-if not exist "dist\IDNumberGenerator-3.1.7.exe" (
-  echo [错误] 打包失败，未找到 dist\IDNumberGenerator-3.1.7.exe
+if not exist "dist\证件号生成器V3.1.7.exe" (
+  echo [错误] 打包失败，未找到 dist\证件号生成器V3.1.7.exe
   pause
   exit /b 1
 )
 
-echo [3/3] 完成：dist\IDNumberGenerator-3.1.7.exe
-dir "dist\IDNumberGenerator-3.1.7.exe"
+echo [3/3] 完成：dist\证件号生成器V3.1.7.exe
+dir "dist\证件号生成器V3.1.7.exe"
 pause
