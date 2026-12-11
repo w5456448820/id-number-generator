@@ -89,7 +89,7 @@ from tkinter import font as tkfont
 # 程序内所有可见版本号一律引用这两个常量，禁止再写裸字符串，避免出现
 # 「界面 V3.1、构建产物 3.1.1、源码注释 V3.1.5」这类多轨并存。
 # -----------------------------------------------------------------------------
-APP_VERSION = "3.1.11"               # 语义版本号：exe / spec / README / 关于窗口
+APP_VERSION = "3.1.12"               # 语义版本号：exe / spec / README / 关于窗口
 APP_VERSION_TAG = "V" + APP_VERSION  # 界面显示用（带 V 前缀）
 
 
@@ -371,6 +371,9 @@ RANDOM_TEXT = "随机"
 BANK_HINT_DEFAULT = "下拉选择银行，「随机」为不限"
 
 ID_HINT_DEFAULT = "年 / 月 / 日可手输，留空随机"
+
+# V3.1.12：地址码属于「地区」字段，其提示从出生日期行迁回地区行，两处提示各归其位
+AREA_HINT_DEFAULT = "省 / 市 / 区可下拉可手输"
 
 TIP_TEXT = ("【声明】本工具生成的证件号、手机号、银行卡号均为随机虚构，仅供软件测试与系统联调使用；"
             "严禁用于伪造证件、冒用他人身份、绕过实名认证、骗取账号等任何非法用途，"
@@ -2396,13 +2399,15 @@ def biz_area():
 
 
 def refresh_area(*_):
-    """地区选择变化后更新身份证卡片内的地址码提示"""
+    """地区选择变化后更新身份证卡片「地区」行的地址码提示（出生日期行改为固定文案，不再随地区变）"""
+    if "area_hint_var" not in globals():
+        return
     try:
         _pc, _cc, _dc = _area_of(prov_var.get(), city_var.get(), dist_var.get())
         code = _dc or _cc or _pc
-        id_hint_var.set(("地址码 %s · 年/月/日可手输" % code) if code else ID_HINT_DEFAULT)
+        area_hint_var.set(("地址码 %s · %s" % (code, AREA_HINT_DEFAULT)) if code else AREA_HINT_DEFAULT)
     except Exception:
-        id_hint_var.set(ID_HINT_DEFAULT)
+        area_hint_var.set(AREA_HINT_DEFAULT)
 
 
 def on_prov_change(*_):
@@ -3790,7 +3795,10 @@ card_title(cardBiz, "企业类号码", "三类号码共用下方地区")
 GRID_L, GRID_R = 116, 488                 # 框体左右边缘
 GRID_ACT = 498                            # 动作带左缘（按钮 / 单位字），宽 sp(120) 至 sp(618)
 GRID_G3 = ((116, 110), (247, 110), (378, 110))   # 三列：末列右缘正好 sp(488)
-GRID_G2 = ((116, 178), (320, 168))               # 两列：首列 sp(116)~sp(294)、次列 sp(320)~sp(488)
+GRID_G2 = ((116, 132), (320, 168))               # 两列：首列 sp(116)~sp(248)、次列 sp(320)~sp(488)
+# V3.1.12：首列原为 sp(116)~sp(294)，右缘 sp(294) 压进右列标签槽 sp(256)~sp(312)，
+# 导致「性别」框盖住「民族」、「签发机关」框盖住「有效期限」的标签首字；
+# 首列收窄到 sp(248)，与右列标签槽留出 sp(8) 间隙，标签与框不再互相遮盖。
 GRID_W1 = 372                             # 单列整行：sp(116)~sp(488)
 
 hyphen_var = BooleanVar(value=True)
@@ -3893,9 +3901,11 @@ spread_label(card3, "姓名", 16, 47, LB, size=9)
 _card_entry(card3, photo_name_var, GRID_L, 32, GRID_W1)
 
 # 行 2：地区（省 / 市 / 区 三列网格）—— 列坐标统一取 GRID_G3，末列右缘 sp(488)
+# V3.1.12：地址码提示归位到本行（原先错挂在出生日期行，浮出的是「地址码 …」，与出生日期无关）
 prov_var = StringVar(value=RANDOM_TEXT)
 city_var = StringVar(value=RANDOM_TEXT)
 dist_var = StringVar(value=RANDOM_TEXT)
+area_hint_var = StringVar(value=AREA_HINT_DEFAULT)
 spread_label(card3, "地区", 16, 85, LB, size=9)
 prov_box = make_combo(card3, prov_var,
                       [RANDOM_TEXT] + [name for _, name, _ in PROVINCES],
@@ -3910,6 +3920,9 @@ dist_box = make_combo(card3, dist_var, [RANDOM_TEXT],
                       GRID_G3[2][0], 70, GRID_G3[2][1], h=BOX_H)
 Label(card3, text="区", font=(F_UI, FS(8)), bg=CARD, fg=SUB
       ).place(x=sp(GRID_G3[2][0] + GRID_G3[2][1] + 4), y=sp(85), anchor="w")
+# V3.1.12：地址码提示挂在地区三框上并跟随指针浮出，随所选区县实时刷新
+for _w in (prov_box, city_box, dist_box):
+    bind_tip(_w, area_hint_var, follow=True)
 
 # 行 3：出生日期（年 / 月 / 日，列坐标与地区行逐列对齐，可手输可下拉）
 spread_label(card3, "出生日期", 16, 123, LB, size=9)
@@ -3934,7 +3947,8 @@ Label(card3, text="日", font=(F_UI, FS(8)), bg=CARD, fg=SUB
 
 # 行 4：性别 + 民族（同行）——性别沿用下拉；民族改为下拉，候选为官方 56 个民族简称，
 # 默认「汉」与内置证件照数据保持一致，出图直接取该值书写。
-# V3.1.9：两列均取 GRID_G2（sp(116)~sp(294) / sp(320)~sp(488)），与卡内其它框左右边缘对齐。
+# V3.1.12：两列均取 GRID_G2（sp(116)~sp(248) / sp(320)~sp(488)），首列右缘与右列标签槽
+# sp(256)~sp(312) 之间留出 sp(8) 间隙，性别框不再压住「民族」、签发机关框不再压住「有效期限」。
 spread_label(card3, "性别", 16, 161, LB, size=9)
 sex_var = StringVar(value=RANDOM_TEXT)
 sex_box = make_combo(card3, sex_var, [RANDOM_TEXT, "男", "女"],
@@ -3945,34 +3959,33 @@ nation_box = make_combo(card3, photo_nation_var, NATIONS,
                         GRID_G2[1][0], 146, GRID_G2[1][1], h=BOX_H)
 photo_nation_var.set(photo_nation_var.get() or "汉")
 
-# 行 5：住址（整行占满）
-photo_addr_var = StringVar(
-    value=_ID_PHOTO_CUSTOM.get("addr", "花果山水帘洞示范区测试路 1 号"))
-spread_label(card3, "住址", 16, 199, LB, size=9)
-_card_entry(card3, photo_addr_var, GRID_L, 184, GRID_W1)
-
-# 行 6：签发机关 + 有效期限（同行，两列均取 GRID_G2）
+# 行 5：签发机关 + 有效期限（同行，两列均取 GRID_G2）
+# V3.1.12：本行与「住址」互换位置 —— 住址下移到签发机关之后，紧邻号码结果行。
 photo_org_var = StringVar(value=_ID_PHOTO_CUSTOM.get("org", "大同市公安局"))
-spread_label(card3, "签发机关", 16, 237, LB, size=9)
-_card_entry(card3, photo_org_var, GRID_G2[0][0], 222, GRID_G2[0][1])
+spread_label(card3, "签发机关", 16, 199, LB, size=9)
+_card_entry(card3, photo_org_var, GRID_G2[0][0], 184, GRID_G2[0][1])
 photo_life_var = StringVar(
     value=_ID_PHOTO_CUSTOM.get("life", "2010.02.03-2025.04.30"))
-spread_label(card3, "有效期限", 256, 237, LB, size=9)
+spread_label(card3, "有效期限", 256, 199, LB, size=9)
 # V3.1.11：日期自动规范化 —— 回车 / 失焦时把任意写法统一成 2010.02.03-2025.04.30
-photo_life_entry = _card_entry(card3, photo_life_var, GRID_G2[1][0], 222, GRID_G2[1][1])
+photo_life_entry = _card_entry(card3, photo_life_var, GRID_G2[1][0], 184, GRID_G2[1][1])
 bind_life_normalize(photo_life_entry, photo_life_var)
+
+# 行 6：住址（整行占满）
+photo_addr_var = StringVar(
+    value=_ID_PHOTO_CUSTOM.get("addr", "花果山水帘洞示范区测试路 1 号"))
+spread_label(card3, "住址", 16, 237, LB, size=9)
+_card_entry(card3, photo_addr_var, GRID_L, 222, GRID_W1)
 
 # 行 7：身份证号码结果行（全卡唯一输出行，右侧同列挂「生 成」按钮）
 Frame(card3, bg=CARD_BD).place(x=sp(16), y=sp(268), width=sp(BASE_W_REF - 60), height=1)
 spread_label(card3, "身份证号码", 16, 296, LB, size=8)
 EditText2 = out_box(card3, 116, 280, 272, 32, right=488)
 
-id_hint_var = StringVar(value=ID_HINT_DEFAULT)
-# V3.1.9：说明不再常驻占行，改为浮层——文字保留在 id_hint 上供隐藏使用 / 颜色状态复用，
-# 真正展示交给出生日期行（年 / 月 / 日三个框与字段名）的悬停浮层。
-id_hint = Label(card3, textvariable=id_hint_var, font=(F_UI, FS(7)), bg=CARD, fg=SUB)
+# V3.1.12：出生日期行的提示固定为「年 / 月 / 日可手输，留空随机」，
+# 不再混入地址码文案；浮层跟随指针，避免固定落在框下方压住性别 / 民族行。
 for _w in (year_box, month_box, day_box):
-    bind_tip(_w, id_hint_var)
+    bind_tip(_w, ID_HINT_DEFAULT, follow=True)
 
 # ---- 证件照分区（分区线以下：头像 + 自动抠图 + 容差 + 出图入口） ----
 # V3.1.9：说明行改为悬停浮层后，分区线与其下各行整体上移，卡片高度保持不变（仍与右栏底边对齐）

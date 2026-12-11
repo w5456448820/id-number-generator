@@ -1,4 +1,4 @@
-# 证件号生成器 V3.1.11
+# 证件号生成器 V3.1.12
 
 [![Build EXE](https://github.com/w5456448820/id-number-generator/actions/workflows/build.yml/badge.svg)](https://github.com/w5456448820/id-number-generator/actions/workflows/build.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
@@ -15,7 +15,7 @@
 
 ## 下载即用
 
-从 [Releases](https://github.com/w5456448820/id-number-generator/releases/latest) 下载 `IDNumberGenerator-v3.1.11.exe`（按 tag 命名，PyInstaller 单文件），双击运行，无需安装 Python。
+从 [Releases](https://github.com/w5456448820/id-number-generator/releases/latest) 下载 `IDNumberGenerator-v3.1.12.exe`（按 tag 命名，PyInstaller 单文件），双击运行，无需安装 Python。
 
 - 文件约 33 MB，Windows 10 / 11（x64）
 - 无数字签名，首次运行可能触发 SmartScreen 提示，选择"更多信息 → 仍要运行"
@@ -74,7 +74,7 @@
 
 **方式一：直接用 exe（真正不依赖本机环境，推荐）**
 
-即上面「下载即用」的 `IDNumberGenerator-v3.1.11.exe`，解释器、pillow、四份数据、底图字体全部打进单文件，双击即用。
+即上面「下载即用」的 `IDNumberGenerator-v3.1.12.exe`，解释器、pillow、四份数据、底图字体全部打进单文件，双击即用。
 
 **方式二：离线启动器（不联网、不装包、不改系统环境；仅需本机有 Python 3.8+）**
 
@@ -119,7 +119,7 @@ pyinstaller --onefile --noconsole ^
   --hidden-import=PIL.ImageChops ^
   --hidden-import=PIL.ImageFilter ^
   --hidden-import=PIL.ImageStat ^
-  --name "证件号生成器V3.1.11" ^
+  --name "证件号生成器V3.1.12" ^
   id_generator.py
 ```
 
@@ -127,14 +127,14 @@ pyinstaller --onefile --noconsole ^
 >
 > `--hidden-import=idphoto*` 也**不可省略**：主程序把 `import idphoto` 放在 `try` 里，只靠静态分析有漏收风险（表现为 exe 能启动、但点「身份证图片」提示模块未加载）。
 >
-> 本地脚本产物名为 `证件号生成器V3.1.11.exe`（沿用 V2.9.5 命名格式）；GitHub Actions 云端产物名为 `IDNumberGenerator-v3.1.11.exe`，两者程序完全一致。
+> 本地脚本产物名为 `证件号生成器V3.1.12.exe`（沿用 V2.9.5 命名格式）；GitHub Actions 云端产物名为 `IDNumberGenerator-v3.1.12.exe`，两者程序完全一致。
 >
 > 打包为单文件后，程序目录即 exe 所在目录，照片输出到其下 `output\`；联网更新数据固定写入 `%LOCALAPPDATA%\ZhengJianHaoGenerator\data`，不受 exe 位置影响。
 
 ## 项目结构
 
 ```
-├── id_generator.py                       # 主程序（V3.1.11，六类号码 + 界面 + 证件信息与抠图设置）
+├── id_generator.py                       # 主程序（V3.1.12，六类号码 + 界面 + 证件信息与抠图设置）
 │                                         #   版本号唯一来源：APP_VERSION 常量
 ├── idphoto/                              # 身份证照片生成（原 idcardgenerator）
 │   ├── __init__.py
@@ -196,6 +196,7 @@ pyinstaller --onefile --noconsole ^
 | V3.1.9 | ① **栅格统一**——新增 `GRID_L = 116` / `GRID_R = 488` / `GRID_ACT = 498` / `GRID_W1 = 372` 等全局栅格常量，四张卡片的输入框、下拉框、输出框与动作按钮全部改用同一栅格坐标，左右栏框体渲染边界逐像素一致（左栏 406→1149、右栏 1702→2445，内缩量 0）；② **区域说明靠标题**——`card_title(parent, title, note)` 测量标题实宽与行高，说明文字紧贴区域标题右侧，不再单独占行；③ **字段说明浮层化**——新增 `TIP_POP` / `_tip_popup()` / `bind_tip(widget, text, fg, wrap, press_show, prefer_up)`，出生日期、银行卡、证件照、容差等说明改为独立 Toplevel 浮层，不参与 `place` 与 `LAYOUT_SNAP`，鼠标悬停或按下即浮出全文；④ **底部声明自适应**——新增 `TIP_ITEMS` / `TIP_GAP` / `TIP_MODE` / `tip_layout()` / `tip_scroll()`，声明能整段展示时静态居中，否则首尾相接循环滚动，避免留白；⑤ 鼠标悬停 / 拖选浮出 154 字完整声明（`wraplength=1520`，优先向上弹出，实测浮层 `1546x102 +145+1429` 完整落在窗口内） |
 | V3.1.10 | **声明浮层跟随鼠标**——`bind_tip` 新增 `follow` 参数，底部合规声明条的浮动全文改为读取 `winfo_pointerxy()` 实时定位：浮层水平中心对齐指针、垂直浮于指针上方 `sp(14)`，指针在声明条上移动即连续平移；左右贴边（`x < sp(8)` / `x + w > sw - sp(8)`）只做屏幕边界收敛、不做翻转，避免跳位；其余说明浮层仍按 `prefer_up` 静态定位，不受影响 |
 | V3.1.11 | ① **数据来源窗口遮挡修复 + 有效期限规范化**——数据窗口离线说明改为按 `winfo_reqheight()` 动态重排（`relayout_offline()`），不再固定高度裁字；有效期限输入新增 `normalize_life()` 自动格式化为 `YYYY.MM.DD-YYYY.MM.DD` / `YYYY.MM.DD-长期`（回车与失焦均触发）；② **文案收敛**——“当前生效”改单行、删除联网/离线双模前缀与红框内常驻灰色状态句，状态行仅在更新/离线/无网/恢复时临时显示；③ **民族纳入数据更新体系**——新增内置 `nations.json`（GB/T 3304-1991，56 项），民族由硬编码下拉扩展为可联网更新的第四类数据，`NATION_GH_PATHS` 双源、旧用字「毛难族」「崩龙族」归一，解析不足 56 项或缺关键民族即放弃写入；④ **官方为主口径 + 来源链接列**——四类数据统一按 官方 / 官方+辅助 / 辅助补充 / 辅助 四档标注（`SOURCE_POLICY` / `TIER_TEXT` / `TIER_LEGEND`），数据窗口表格由 5 列扩为 6 列、新增「来源链接」列紧随「来源名称」，过长地址自动折行（最多两行）且点击打开完整链接，窗口 620 → 842 加宽，顶部说明 / 图例 / 离线卡片 / 状态行 / 按钮组全部按新宽度自适应；关于窗口、底部声明、README 同步该口径 |
+| V3.1.12 | ① **跨列遮挡修复**——身份证卡两列共用 `GRID_G2`，首列输入框右缘原为 `sp(294)`、压进右列标签槽 `sp(256)~sp(312)`：性别下拉展开列表遮住「民族」输入框、签发机关提示盖住「有效期限」标签；首列右缘收敛到 `sp(132)`，两列互不侵占；② **住址行下移**——「住址」与「签发机关 + 有效期限」互换，住址整行紧邻号码结果行，右侧无悬空标签；③ **提示各归其位**——地址码提示原错挂在出生日期行，现迁回地区行（`area_hint_var`，随所选区县实时刷新为「地址码 xx · 省 / 市 / 区可下拉可手输」），出生日期行固定为「年 / 月 / 日可手输，留空随机」，两处浮层互不污染 |
 
 ## 数据来源与联网更新
 
@@ -224,6 +225,7 @@ pyinstaller --onefile --noconsole ^
 | V3.1.9 | `证件号生成器V3.1.9.exe`（44,902,190 字节，约 42.8 MB，SHA256 `15DC4A7EA6256320CABBEF9C4DE5ADA314BC243B0F5A06F804C90C2B56C60625`）：PyInstaller 6.22.3 + Python 3.11.8 本地 `--onefile --noconsole` 构建，随包携带 `idphoto\usedres` 与 `--hidden-import=idphoto*`；启动冒烟测试 9 秒进程存活，标题显示「证件号生成器 V3.1.9」，四张卡片输入 / 下拉 / 输出框左右栏边界逐像素对齐 |
 | V3.1.10 | `证件号生成器V3.1.10.exe`（44,900,873 字节，约 42.8 MB，SHA256 `09C29FE6FF4469F888B25375A0F67F1974AE7D906852D25BABB00B4CD18EEDC0`）：本地 `--onefile --noconsole` 构建，启动冒烟测试 9 秒进程存活，标题显示「证件号生成器 V3.1.10」；底部声明浮层实测随指针连续平移，屏幕 2880 × 1920 下左中右三点浮层均完整可见、3 行文字无裁切 |
 | V3.1.11 | `证件号生成器V3.1.11.exe`（44,925,762 字节，约 42.8 MB，SHA256 `5D31BBA5CE9B8A406708033B26608ADC440B6714DFF54E2B4190C3F989FA44F1`）：本地 `--onefile --noconsole` 构建，启动冒烟测试 10 秒进程存活；数据来源窗口 1684 × 924（200% DPI），6 列表格（含「来源链接」列）文字无裁切、民族国标超长地址折两行完整显示、底部四按钮居中；`nations.json` 随包内置 |
+| V3.1.12 | `证件号生成器V3.1.12.exe`（44,926,530 字节，约 42.8 MB，SHA256 `F220438FA5AAED624C773EA32C7853B6DDB3A6DCC51766AC7DA503B267C2685F`）：本地 `--onefile --noconsole` 构建，启动冒烟测试 10 秒进程存活；性别下拉展开列表右边界停在「民族」标签左侧、民族输入框完整可见，出生日期与地区提示浮层各归其位、均未压住字段；住址行位于签发机关行下方 |
 
 ## 自动打包（GitHub Actions）
 
