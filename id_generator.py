@@ -61,6 +61,7 @@ import io
 import zlib
 import struct
 import zipfile
+import hashlib
 import urllib.request
 import urllib.error
 import socket
@@ -93,7 +94,7 @@ from tkinter import font as tkfont
 # 程序内所有可见版本号一律引用这两个常量，禁止再写裸字符串，避免出现
 # 「界面 V3.1、构建产物 3.1.1、源码注释 V3.1.5」这类多轨并存。
 # -----------------------------------------------------------------------------
-APP_VERSION = "3.2.2"               # 语义版本号：exe / spec / README / 关于窗口
+APP_VERSION = "3.2.3"               # 语义版本号：exe / spec / README / 关于窗口
 APP_VERSION_TAG = "V" + APP_VERSION  # 界面显示用（带 V 前缀）
 
 
@@ -342,6 +343,29 @@ LINK_H    = "#0B4A94"    # 链接悬停色
 # 项目仓库地址：主界面底部（水平居中，位于合规声明滚动区上方）与关于窗口展示，
 # 点击调用系统默认浏览器打开
 REPO_URL = "https://github.com/w5456448820/id-number-generator"
+
+# ---- 软件自身版本更新（V3.2.3 新增） ----------------------------------------
+# 只查 GitHub Releases 的正式版（latest），发现更高版本时给出更新提示；
+# 下载的 exe 与官方 Release 资产同名同源，可在程序内一键替换并重启。
+RELEASE_PAGE = REPO_URL + "/releases/latest"
+RELEASE_API = ("https://api.github.com/repos/w5456448820/"
+               "id-number-generator/releases/latest")
+# GitHub API 直连失败时依次尝试的公共镜像（前置代理，拼接完整 API 地址）
+API_MIRRORS = ("%s",
+               "https://ghfast.top/%s",
+               "https://gh-proxy.com/%s",
+               "https://ghproxy.net/%s")
+# Release 资产（exe）下载镜像
+ASSET_MIRRORS = ("%s",
+                 "https://ghfast.top/%s",
+                 "https://gh-proxy.com/%s",
+                 "https://ghproxy.net/%s")
+APP_UPDATE_ENABLED = True       # 软件更新总开关（=False 则完全不检查）
+AUTO_CHECK_DELAY_MS = 2500      # 启动后延迟多久发起首轮检查（不阻塞界面）
+AUTO_CHECK_GAP_HOURS = 12       # 自动检查最小间隔（小时内不重复请求）
+# 环境变量 ZJH_NO_APP_UPDATE=1 可关闭软件更新检查（与 ZJH_OFFLINE 同款语义）
+APP_UPDATE_SKIP_KEY = "app_update_skip"      # 用户选择「跳过此版本」时记下的版本
+APP_UPDATE_AUTO_KEY = "app_update_auto"      # 自动检查开关（0/1）
 
 # ---- 联网更新 / 离线数据双模总开关 ------------------------------------------
 # 两种模式同时存在，互不排斥：
@@ -1129,6 +1153,302 @@ def _write_json(target, name, obj):
     with open(p, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
     return p
+
+
+# ---- 5.2.1 软件自身版本检查（V3.2.3 新增） ----------------------------------
+# 只读 GitHub Releases 的 latest（正式版），不读取任何用户信息、不上传任何数据；
+# 发现比 APP_VERSION 更高的版本时给出提示，由用户决定是否更新。
+
+
+def app_update_allowed():
+    """软件版本检查是否启用：总开关 + ZJH_NO_APP_UPDATE 环境变量"""
+    if not APP_UPDATE_ENABLED:
+        return False
+    v = os.environ.get("ZJH_NO_APP_UPDATE", "").strip().lower()
+    return v not in ("1", "true", "yes", "on")
+
+
+def ver_tuple(text):
+    """把 'v3.2.3' / '3.2.3' 解析为可比较三元组，无法解析返回 ()"""
+    s = str(text or "").strip().lstrip("vV")
+    if not s:
+        return ()
+    nums = re.findall(r"\d+", s)[:3]
+    if not nums:
+        return ()
+    vals = [int(n) for n in nums]
+    while len(vals) < 3:
+        vals.append(0)
+    return tuple(vals)
+
+
+def app_update_auto():
+    """启动时是否自动检查（配置缺省为开启）"""
+    try:
+        return int(load_config().get(APP_UPDATE_AUTO_KEY, 1)) != 0
+    except Exception:
+        return True
+
+
+def _api_get_json(url, timeout=8):
+    """请求 GitHub API：直连失败时依次尝试镜像；返回解析后的对象"""
+    last = None
+    for tpl in API_MIRRORS:
+        try:
+            raw = _http_get(tpl % url, timeout=timeout)
+            return json.loads(raw.decode("utf-8", "replace"))
+        except Exception as e:
+            last = e
+    raise RuntimeError("%s" % last)
+
+
+def fetch_latest_release(timeout=8):
+    """查询最新正式版信息，返回字典；查询失败抛异常（由调用方转换为提示）"""
+    data = _api_get_json(RELEASE_API, timeout=timeout)
+    if not isinstance(data, dict):
+        raise RuntimeError("版本信息格式异常")
+    tag = str(data.get("tag_name") or data.get("name") or "").strip()
+    if not tag:
+        raise RuntimeError("版本信息缺少版本号")
+    asset = {}
+    for a in (data.get("assets") or []):
+        nm = str(a.get("name") or "")
+        if nm.lower().endswith(".exe"):
+            asset = a
+            break
+    digest = str(asset.get("digest") or "")
+    return {
+        "tag": tag,
+        "version": tag.lstrip("vV"),
+        "ver": ver_tuple(tag),
+        "page": str(data.get("html_url") or RELEASE_PAGE),
+        "notes": str(data.get("body") or "").strip(),
+        "published": str(data.get("published_at") or "")[:10],
+        "prerelease": bool(data.get("prerelease")),
+        "asset_name": str(asset.get("name") or ""),
+        "asset_url": str(asset.get("browser_download_url") or ""),
+        "asset_size": int(asset.get("size") or 0),
+        "asset_sha256": (digest.split(":", 1)[1].lower()
+                         if digest.lower().startswith("sha256:") else ""),
+    }
+
+
+def app_update_state(info=None):
+    """评估更新状态，返回 (state, info)
+
+    state 取值：disabled 已关闭 / offline 离线 / error 查询失败 /
+                prerelease 只有预发布 / latest 已是最新 / new 有新版本
+    """
+    if not app_update_allowed():
+        return "disabled", info or {}
+    if offline_mode():
+        return "offline", info or {}
+    if not info:
+        try:
+            info = fetch_latest_release()
+        except Exception as e:
+            return "error", {"error": str(e)}
+    if info.get("prerelease"):
+        return "prerelease", info
+    cur, new = ver_tuple(APP_VERSION), ver_tuple(info.get("version"))
+    if new and cur and new > cur:
+        return "new", info
+    return "latest", info
+
+
+# ---- 5.2.2 Release 资产下载与自替换 ----------------------------------------
+
+
+def update_pkg_dir():
+    """更新包目录：已指定保存文件夹时用之下的 update 子目录，否则用系统临时目录。
+
+    与四类数据、证件照同源规则一致——只要用户指定了保存文件夹，就不在别处落盘。
+    """
+    base = save_root()
+    if base:
+        d = os.path.join(base, "update")
+    else:
+        d = os.path.join(os.environ.get("TEMP") or os.path.expanduser("~"),
+                         APP_NAME + "_update")
+    try:
+        os.makedirs(d, exist_ok=True)
+    except Exception:
+        return ""
+    return d if os.path.isdir(d) else ""
+
+
+def _http_download(url, target, progress=None, timeout=60):
+    """分块下载到 target（带 UA）；progress(已下载, 总字节) 供界面显示进度"""
+    if offline_mode():
+        raise RuntimeError("离线模式：不发起网络请求")
+    req = urllib.request.Request(url, headers={
+        "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                       "AppleWebKit/537.36 (KHTML, like Gecko) "
+                       "ZhengJianHaoGenerator/" + APP_VERSION),
+        "Accept": "*/*",
+        "Accept-Language": "zh-CN,zh;q=0.9",
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        total = int(resp.headers.get("Content-Length") or 0)
+        got = 0
+        with open(target, "wb") as f:
+            while True:
+                chunk = resp.read(262144)
+                if not chunk:
+                    break
+                f.write(chunk)
+                got += len(chunk)
+                if progress:
+                    try:
+                        progress(got, total)
+                    except Exception:
+                        pass
+    return target
+
+
+def file_sha256(path):
+    """计算文件 SHA256（用于校验 Release 资产一致性）"""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1048576), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def download_app_update(info, progress=None, timeout=60):
+    """下载新版 exe 到更新包目录，返回本地路径；失败抛异常"""
+    url = str(info.get("asset_url") or "")
+    if not url:
+        raise RuntimeError("该版本未提供 exe 资产，请到发布页下载")
+    d = update_pkg_dir()
+    if not d:
+        raise RuntimeError("无法创建更新包目录")
+    name = os.path.basename(str(info.get("asset_name") or "")) or \
+        ("IDNumberGenerator-v%s.exe" % info.get("version"))
+    target = os.path.join(d, name)
+    part = target + ".part"
+    last = None
+    ok = False
+    for tpl in ASSET_MIRRORS:
+        try:
+            _http_download(tpl % url, part, progress, timeout)
+            os.replace(part, target)
+            ok = True
+            break
+        except Exception as e:
+            last = e
+            try:
+                if os.path.exists(part):
+                    os.remove(part)
+            except Exception:
+                pass
+    if not ok:
+        raise RuntimeError("下载失败（%s）" % last)
+    # 校验：哈希（Release 提供 digest 时）+ 字节数
+    want_sha = str(info.get("asset_sha256") or "").lower()
+    if want_sha:
+        got_sha = file_sha256(target)
+        if got_sha != want_sha:
+            try:
+                os.remove(target)
+            except Exception:
+                pass
+            raise RuntimeError("下载文件校验失败（SHA256 不匹配），已删除")
+    want_size = int(info.get("asset_size") or 0)
+    if want_size and os.path.getsize(target) != want_size:
+        raise RuntimeError("下载文件大小不符（%d / %d 字节）"
+                           % (os.path.getsize(target), want_size))
+    return target
+
+
+def can_self_update():
+    """只有打包后的 exe 支持自替换；源码运行只能提示到发布页手动更新"""
+    return bool(getattr(sys, "frozen", False)) and \
+        str(sys.executable).lower().endswith(".exe")
+
+
+def _bat_var(path):
+    """写入 `set "X=路径"` 的值：只需把 `%` 转义为 `%%`
+
+    引号内的 `& ^ | < >` 不参与命令解析，无需再加 `^` 转义；若在这里加 `^`，
+    反倒会让含这些字符的路径（如文件夹名 `A&B`）在批处理里变成本文含 `^` 的错误
+    路径。故只处理 `%`（批处理变量展开不受双引号保护）。
+    """
+    return str(path).replace("%", "%%")
+
+
+def apply_app_update(pkg_path):
+    """退出本进程后替换 exe 并重启新版，返回 (是否已接管, 说明)
+
+    做法：写一个独立批处理，等本进程释放 exe 文件锁后 copy 覆盖再启动，批处理
+    执行完自删。不安装服务、不写注册表、不建计划任务，程序目录不留任何残留。
+    """
+    if not can_self_update():
+        return False, "当前为源码运行，无法自动替换，请到发布页下载新版 exe。"
+    pkg = os.path.abspath(pkg_path)
+    cur = os.path.abspath(sys.executable)
+    if not os.path.isfile(pkg):
+        return False, "更新包不存在，请重新下载。"
+    if pkg.lower() == cur.lower():
+        return False, "更新包与当前程序是同一个文件。"
+    bat = os.path.join(os.environ.get("TEMP") or os.path.expanduser("~"),
+                       APP_NAME + "_apply_update.bat")
+    lines = [
+        "@echo off",
+        "setlocal",
+        "set \"NEW=%s\"" % _bat_var(pkg),
+        "set \"OLD=%s\"" % _bat_var(cur),
+        "set \"N=0\"",
+        ":wait",
+        "set /a N=%N%+1",
+        "if %N% GTR 60 goto failed",
+        "copy /y \"%NEW%\" \"%OLD%\" >nul 2>&1",
+        "if errorlevel 1 (",
+        "  ping -n 2 127.0.0.1>nul",
+        "  goto wait",
+        ")",
+        "start \"\" \"%OLD%\"",
+        "(goto) 2>nul & del /f /q \"%~f0\"",
+        "exit /b 0",
+        ":failed",
+        "echo.",
+        "echo 自动替换失败：请手动把新版复制到",
+        "echo   %OLD%",
+        "echo.",
+        "pause",
+        "(goto) 2>nul & del /f /q \"%~f0\"",
+        "exit /b 1",
+    ]
+    try:
+        with open(bat, "w", encoding="mbcs", errors="replace",
+                  newline="\r\n") as f:
+            f.write("\r\n".join(lines) + "\r\n")
+    except Exception as e:
+        return False, "无法写入更新脚本（%s）" % e
+    try:
+        # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP：与本进程完全解耦
+        subprocess.Popen(["cmd", "/c", bat], close_fds=True,
+                         creationflags=0x00000008 | 0x00000200,
+                         cwd=os.path.dirname(bat))
+        return True, bat
+    except Exception as e:
+        return False, "无法启动更新程序（%s）" % e
+
+
+def open_release_page(_event=None):
+    """代开最新发布页（打不开时给出可复制的地址）"""
+    try:
+        if webbrowser.open(RELEASE_PAGE):
+            return
+    except Exception:
+        pass
+    try:
+        os.startfile(RELEASE_PAGE)      # Windows 兜底
+    except Exception:
+        try:
+            messagebox.showinfo("发布页", "请手动打开：\n" + RELEASE_PAGE)
+        except Exception:
+            pass
 
 
 # ---- 5.3 民政部行政区划页面解析 ----
@@ -3654,6 +3974,9 @@ V2.9.3  手机号卡与银行卡卡改「输入在上、输出在下」：运营
 V2.9.5  修复收缩：最小客户区由基准（DPI 放大后）改为基准 × 72%，可正常拖小；初始
         高度按工作区可用高度扣标题栏 / 边框计算并按底边约束落位，高分屏底部不再被
         任务栏压住；字号缩放保留磅值 / 像素单位语义，缩小后不再发虚或被裁切
+V3.2.3  新增自动联网更新软件与软件更新提示：启动后台比对 GitHub Releases 最新正式
+        版，发现更高版本弹窗提示，可在程序内下载校验并替换重启；主界面底部与关于
+        窗口均提供「检查更新」入口，更新检查可用 ZJH_NO_APP_UPDATE=1 整体关闭
 """
 
 
@@ -3686,6 +4009,9 @@ def about1():
                                   window.winfo_rootx() + sp(24),
                                   window.winfo_rooty() + sp(40)))
     flat_btn(win, "关 闭", win.destroy, 16, 44 + 430 + 12, 96, 32)
+    # V3.2.3：关于窗口新增「检查更新」入口（与关闭按钮同一行右侧）
+    flat_btn(win, "检查更新", check_app_update_click, 120, 44 + 430 + 12, 96, 32,
+             bg=HDR_BTN, hover=HDR_BTN_H)
 
     # 项目仓库链接：完整地址 + 下划线 + 手型光标，点击用系统默认浏览器打开
     repo_win_lbl = Label(win, text="项目仓库：" + REPO_URL,
@@ -3695,6 +4021,303 @@ def about1():
     repo_win_lbl.bind("<Button-1>", open_repo)
     repo_win_lbl.bind("<Enter>", lambda e: repo_win_lbl.configure(fg=LINK_H))
     repo_win_lbl.bind("<Leave>", lambda e: repo_win_lbl.configure(fg=LINK))
+
+
+# =============================================================================
+# ---- 8.4 软件更新窗口与启动自动检查（V3.2.3 新增） ----
+# =============================================================================
+
+
+def _mb_size(n):
+    """字节数转 MB 文本"""
+    try:
+        n = int(n)
+    except Exception:
+        return ""
+    if n <= 0:
+        return ""
+    return "%.1f MB" % (n / 1048576.0)
+
+
+def app_update_win(prefetched=None):
+    """软件更新窗口：展示当前 / 最新版本与更新说明，支持下载及自替换重启"""
+    win = Toplevel(window)
+    win.title("软件更新")
+    win.configure(bg=BG)
+    win.resizable(False, False)
+    win.transient(window)
+    apply_icon(win)
+    W = sp(560)
+    H = sp(468)
+    win.geometry("%dx%d+%d+%d" % (W, H,
+                                  window.winfo_rootx() + sp(24),
+                                  window.winfo_rooty() + sp(40)))
+
+    Label(win, text="软件更新", font=(F_UI, FS(12), "bold"),
+          bg=BG, fg=TXT).place(x=sp(16), y=sp(12))
+
+    card = Frame(win, bg=CARD, highlightbackground=CARD_BD,
+                 highlightthickness=1)
+    card.place(x=sp(16), y=sp(42), width=W - sp(32), height=sp(86))
+    Label(card, text="当前版本：%s" % APP_VERSION_TAG,
+          font=(F_UI, FS(9)), bg=CARD, fg=TXT,
+          anchor="w").place(x=sp(12), y=sp(8))
+    latest_var = StringVar(value="最新版本：正在查询…")
+    Label(card, textvariable=latest_var, font=(F_UI, FS(9)), bg=CARD, fg=TXT,
+          anchor="w").place(x=sp(12), y=sp(32))
+    pkg_var = StringVar(value="更新包：--")
+    Label(card, textvariable=pkg_var, font=(F_UI, FS(8)), bg=CARD, fg=SUB,
+          anchor="w").place(x=sp(12), y=sp(58))
+
+    holder = Frame(win, bg=CARD, highlightbackground=CARD_BD,
+                   highlightthickness=1)
+    holder.place(x=sp(16), y=sp(136), width=W - sp(32), height=sp(242))
+    box = Text(holder, font=(F_UI, FS(8)), bg=CARD, fg=TXT, bd=0,
+               highlightthickness=0, wrap="word", padx=sp(10), pady=sp(8))
+    bar = ttk.Scrollbar(holder, orient="vertical", command=box.yview)
+    box.configure(yscrollcommand=bar.set)
+    bar.pack(side="right", fill="y")
+    box.pack(side="left", fill="both", expand=True)
+    box.insert("1.0", "正在查询 GitHub Releases 最新正式版…")
+    box.configure(state="disabled")
+
+    st_var = StringVar(value="只查询版本号，不收集任何数据、不上传任何信息。")
+    st_lbl = Label(win, textvariable=st_var, font=(F_UI, FS(8)), bg=BG, fg=SUB,
+                   anchor="w", justify="left")
+    st_lbl.place(x=sp(16), y=sp(386), width=W - sp(32))
+
+    state = {"info": prefetched or {}, "state": "", "busy": False, "pkg": ""}
+
+    def set_status(text, fg=SUB):
+        try:
+            st_var.set(text)
+            st_lbl.configure(fg=fg)
+        except Exception:
+            pass
+
+    def set_notes(text):
+        try:
+            box.configure(state="normal")
+            box.delete("1.0", "end")
+            box.insert("1.0", text)
+            box.configure(state="disabled")
+        except Exception:
+            pass
+
+    act_btn = flat_btn(win, "重新检查", None, 16, 414, 150, 34)
+    flat_btn(win, "打开发布页", open_release_page, 174, 414, 116, 34,
+             bg=HDR_BTN, hover=HDR_BTN_H)
+    flat_btn(win, "稍后再说", win.destroy, 298, 414, 90, 34,
+             bg="#8A9AAB", hover="#768697")
+
+    def render(st_name, info):
+        state["state"] = st_name
+        state["info"] = info or {}
+        ver = str((info or {}).get("version") or "")
+        pub = str((info or {}).get("published") or "")
+        latest_var.set("最新版本：%s" % (("V" + ver) if ver else "—"))
+        name = str((info or {}).get("asset_name") or "")
+        size = _mb_size((info or {}).get("asset_size") or 0)
+        pkg_var.set("更新包：%s" % (" · ".join([x for x in (name, size) if x])
+                                   or "该版本未提供 exe 资产"))
+        notes = str((info or {}).get("notes") or "").strip()
+        try:
+            act_btn.configure(bg=PRIMARY)
+            act_btn.bind("<Button-1>", lambda e: action())
+        except Exception:
+            pass
+        if st_name == "new":
+            act_btn.configure(text="下载并安装" if can_self_update() else "下载到本地")
+            set_notes(("【%s】%s\n%s\n\n%s"
+                       % ("V" + ver, pub or "", "=" * 40, notes))
+                      if notes else ("【V%s】%s\n\n该版本未填写更新说明。" % (ver, pub or "")))
+            set_status("发现新版本 V%s，可下载更新。" % ver, SUCCESS)
+        elif st_name == "latest":
+            act_btn.configure(text="重新检查")
+            set_notes("当前已是最新正式版本（%s），无需更新。\n\n"
+                      "自动检查在每次启动后进行；如需手动确认，可随时点「重新检查」。"
+                      % APP_VERSION_TAG)
+            set_status("当前已是最新版本。", SUCCESS)
+        elif st_name == "prerelease":
+            act_btn.configure(text="重新检查")
+            set_notes("最新发布为预发布版本（V%s），本程序只跟进正式版，"
+                      "未自动提示。如需体验可点「打开发布页」。" % ver)
+            set_status("仅存在预发布版本，不提示更新。", "#B9770E")
+        elif st_name == "offline":
+            act_btn.configure(text="重新检查")
+            set_notes("当前为离线模式（ZJH_OFFLINE=1 或已关闭联网），"
+                      "不发起任何网络请求，无法查询新版本。\n\n"
+                      "四类内置数据仍可正常生成全部六类号码。")
+            set_status("离线模式：不联网检查更新。", "#B9770E")
+        elif st_name == "disabled":
+            act_btn.configure(text="重新检查")
+            set_notes("软件更新检查已被关闭（ZJH_NO_APP_UPDATE=1 或总开关关闭）。\n\n"
+                      "可到发布页手动下载新版：\n" + RELEASE_PAGE)
+            set_status("更新检查已关闭。", "#B9770E")
+        else:
+            act_btn.configure(text="重试")
+            set_notes("查询失败：%s\n\n可能是网络不可达或 GitHub API 被拦截，"
+                      "可稍后重试，或点「打开发布页」手动查看。\n%s"
+                      % (str((info or {}).get("error") or "未知原因"), RELEASE_PAGE))
+            set_status("查询失败，请稍后重试。", DANGER)
+
+    def check():
+        if state["busy"]:
+            return
+        state["busy"] = True
+        try:
+            act_btn.unbind("<Button-1>")
+            act_btn.configure(text="检查中…", bg="#B9C6D6")
+        except Exception:
+            pass
+        set_status("正在查询最新版本，请稍候…", PRIMARY)
+
+        def worker():
+            st_name, info = app_update_state(state["info"] or None)
+
+            def apply():
+                state["busy"] = False
+                render(st_name, info)
+            try:
+                win.after(0, apply)
+            except Exception:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def do_download(info):
+        if state["busy"]:
+            return
+        if not str(info.get("asset_url") or ""):
+            messagebox.showinfo("暂无下载地址",
+                                "该版本未提供 exe 资产，请到发布页下载。", parent=win)
+            open_release_page()
+            return
+        state["busy"] = True
+        try:
+            act_btn.unbind("<Button-1>")
+            act_btn.configure(text="下载中…", bg="#B9C6D6")
+        except Exception:
+            pass
+        set_status("正在下载更新包，请勿关闭窗口…", PRIMARY)
+
+        def prog(got, total):
+            def apply():
+                if total:
+                    set_status("正在下载：%.1f / %.1f MB（%d%%）"
+                               % (got / 1048576.0, total / 1048576.0,
+                                  min(100, got * 100 // total)), PRIMARY)
+                else:
+                    set_status("正在下载：%.1f MB" % (got / 1048576.0), PRIMARY)
+            try:
+                win.after(0, apply)
+            except Exception:
+                pass
+
+        def worker():
+            try:
+                pkg = download_app_update(info, prog)
+            except Exception as e:
+                def fail():
+                    state["busy"] = False
+                    render(state["state"], state["info"])
+                    set_status("下载失败：%s" % e, DANGER)
+                try:
+                    win.after(0, fail)
+                except Exception:
+                    pass
+                return
+
+            def done():
+                state["busy"] = False
+                state["pkg"] = pkg
+                render(state["state"], state["info"])
+                set_status("更新包已下载：%s" % pkg, SUCCESS)
+                if can_self_update():
+                    if messagebox.askyesno(
+                            "更新已就绪",
+                            "更新包已下载完成：\n%s\n\n"
+                            "是否立即关闭程序并完成更新？\n"
+                            "（自动替换为新版并重新启动，耗时约数秒）" % pkg,
+                            parent=win):
+                        ok, msg = apply_app_update(pkg)
+                        if ok:
+                            set_status("正在重启并完成更新…", SUCCESS)
+                            try:
+                                win.destroy()
+                                window.destroy()
+                            except Exception:
+                                pass
+                            return
+                        messagebox.showwarning("更新失败", msg, parent=win)
+                else:
+                    messagebox.showinfo(
+                        "更新包已下载",
+                        "更新包已保存到：\n%s\n\n"
+                        "当前为源码运行，无法自动替换；"
+                        "请用该 exe 替换或在发布页下载新版。" % pkg, parent=win)
+            try:
+                win.after(0, done)
+            except Exception:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def action():
+        if state["state"] == "new":
+            do_download(state["info"])
+        else:
+            check()
+
+    try:
+        act_btn.configure(bg=PRIMARY)
+        act_btn.bind("<Button-1>", lambda e: action())
+    except Exception:
+        pass
+    # 自动提示带进来的版本信息直接渲染，不重复请求一次 API
+    if prefetched:
+        render(*app_update_state(prefetched))
+    else:
+        check()
+    return win
+
+
+def auto_check_app_update():
+    """启动后自动检查一次新版本：仅有新版本且未被跳过时提示，全程后台完成"""
+    if not app_update_allowed() or not app_update_auto() or offline_mode():
+        return
+
+    def worker():
+        st_name, info = app_update_state()
+        if st_name != "new":
+            return
+        ver = str(info.get("version") or "")
+        if str(load_config().get(APP_UPDATE_SKIP_KEY) or "") == ver:
+            return
+
+        def show():
+            ans = messagebox.askyesnocancel(
+                "发现新版本",
+                "已发布新版本 V%s（%s）\n当前版本 %s\n\n"
+                "· 选「是」：打开软件更新窗口\n"
+                "· 选「否」：本次不再提示\n"
+                "· 选「取消」：跳过此版本"
+                % (ver, info.get("published") or "日期未知", APP_VERSION_TAG))
+            if ans:
+                app_update_win(info)
+            elif ans is None:
+                save_config({APP_UPDATE_SKIP_KEY: ver})
+        try:
+            window.after(0, show)
+        except Exception:
+            pass
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def check_app_update_click(_event=None):
+    """主界面与关于窗口的「检查更新」入口"""
+    app_update_win()
 
 
 # =============================================================================
@@ -4120,6 +4743,16 @@ repo_lbl.bind("<Button-1>", open_repo)
 repo_lbl.bind("<Enter>", lambda e: repo_lbl.configure(fg=LINK_H))
 repo_lbl.bind("<Leave>", lambda e: repo_lbl.configure(fg=LINK))
 
+# ---- 9.10.1 「检查更新」入口（V3.2.3） ----
+# 与仓库链接同一行、贴窗口右缘：仓库链接仍按 relx=0.5 居中，两者互不遮挡；
+# 下划线与手型光标沿用链接样式，点击打开软件更新窗口。
+upd_lnk = Label(window, text="检查更新", font=(F_UI, FS(8), "underline"),
+                bg=BG, fg=LINK, bd=0, cursor="hand2", anchor="e")
+upd_lnk.place(relx=1.0, x=-sp(16), y=sp(652), anchor="ne")
+upd_lnk.bind("<Button-1>", check_app_update_click)
+upd_lnk.bind("<Enter>", lambda e: upd_lnk.configure(fg=LINK_H))
+upd_lnk.bind("<Leave>", lambda e: upd_lnk.configure(fg=LINK))
+
 
 # ---- 9.11 底部合规声明区（自适应：放得下静态展示，放不下首尾相接滚动） ----
 Frame(window, bg=CARD_BD).place(x=sp(16), y=sp(670), width=sp(BASE_W_REF - 32), height=1)
@@ -4351,4 +4984,6 @@ on_prov_change()
 on_bprov_change()
 on_phone_prov_change()
 tip_layout()      # V3.1.9：先判读能否整段展示，放不下才启动首尾相接滚动
+# V3.2.3：启动后延迟检查新版（在 after 队列里做，不阻塞首屏、不联网就不请求）
+window.after(AUTO_CHECK_DELAY_MS, auto_check_app_update)
 window.mainloop()

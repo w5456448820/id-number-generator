@@ -1,11 +1,11 @@
-# 证件号生成器 V3.2.2
+# 证件号生成器 V3.2.3
 
 [![Build EXE](https://github.com/w5456448820/id-number-generator/actions/workflows/build.yml/badge.svg)](https://github.com/w5456448820/id-number-generator/actions/workflows/build.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 
 > **本工具生成的号码与证件图片均为随机虚构，仅供软件开发测试、系统联调、数据脱敏演示等合法场景使用。严禁用于伪造证件、冒用他人身份、绕过实名认证或任何其他违法违规用途，使用者须自行承担全部法律责任。**
 
-基于 tkinter 的 Windows 单文件绿色版工具，可生成六类校验位合法的号码：**统一社会信用代码（18 位）**、**营业执照注册号（15 位）**、**组织机构代码（9 位）**、**居民身份证号码（18 位）**、**手机号码（11 位）**、**银行卡号（12~19 位）**；并可将身份证号**一键渲染成身份证正反面图片**（彩色 + 黑白），用于联调与脱敏演示。行政区划取自国家民政部官网公布的县级以上行政区划代码，手机号段按真实号段归属地生成，银行卡号按真实银行 BIN 前缀生成；民族取自国家标准 GB/T 3304-1991 民族名称代码表；四类数据随程序内置，**断网环境下即可生成全部六类号码**，联网更新为可选增强。
+基于 tkinter 的 Windows 单文件绿色版工具，可生成六类校验位合法的号码：**统一社会信用代码（18 位）**、**营业执照注册号（15 位）**、**组织机构代码（9 位）**、**居民身份证号码（18 位）**、**手机号码（11 位）**、**银行卡号（12~19 位）**；并可将身份证号**一键渲染成身份证正反面图片**（彩色 + 黑白），用于联调与脱敏演示。行政区划取自国家民政部官网公布的县级以上行政区划代码，手机号段按真实号段归属地生成，银行卡号按真实银行 BIN 前缀生成；民族取自国家标准 GB/T 3304-1991 民族名称代码表；四类数据随程序内置，**断网环境下即可生成全部六类号码**，联网更新为可选增强；程序自身支持**自动联网更新**，启动后台比对 GitHub Releases 最新正式版，发现新版本弹窗提示并可一键下载替换。
 
 ## 界面预览
 
@@ -15,7 +15,7 @@
 
 ## 下载即用
 
-从 [Releases](https://github.com/w5456448820/id-number-generator/releases/latest) 下载 `IDNumberGenerator-v3.2.2.exe`（按 tag 命名，PyInstaller 单文件），双击运行，无需安装 Python。
+从 [Releases](https://github.com/w5456448820/id-number-generator/releases/latest) 下载 `IDNumberGenerator-v3.2.3.exe`（按 tag 命名，PyInstaller 单文件），双击运行，无需安装 Python。
 
 - 文件约 33 MB，Windows 10 / 11（x64）
 - 无数字签名，首次运行可能触发 SmartScreen 提示，选择"更多信息 → 仍要运行"
@@ -69,13 +69,14 @@
 | 运行目录（V3.2.1） | **启动不创建任何临时文件夹**：已取消程序目录下的 `temp` 运行时目录与可写性探测文件 `.write_test`，程序目录保持只读，正常退出与异常退出均不留残留；本版同时清理全项目死代码、失效常量与未用导入，界面与功能不变 |
 | 数据窗口 | 标题「数据来源与联网更新」，列改为「数据类别 / 来源名称 / 来源链接 / 来源性质 / 记录数 / 生效版本日期」；来源地址以表格列形式紧随「来源名称」，过长地址自动折行、点击即打开完整链接（窗口由 620 加宽至 842），含「立即更新」「恢复内置数据」「打开数据目录」三个按钮，并显示当前生效的是内置数据还是本机更新数据；V3.2.0 起「打开数据目录」指向 `<所选文件夹>\data`，未指定保存文件夹时先弹窗要求选择 |
 | 离线开关 | 环境变量 `ZJH_OFFLINE=1` 强制离线（完全不发起网络请求）、`=0` 强制允许联网，缺省为允许联网；便于内网部署与排障 |
+| 软件更新（V3.2.3） | 程序自身支持**自动联网更新**：启动约 2.5 秒后在后台比对 GitHub Releases 最新正式版（`releases/latest`），发现更高版本弹「发现新版本」三选提示（是 = 打开更新窗口 / 否 = 本次不再提示 / 取消 = 跳过此版本，跳过记录写入配置文件）；更新窗口显示当前版本、最新版本、更新包大小与 Release 说明，可在程序内下载并做 **SHA256 + 字节数双重校验**，校验通过后替换当前 exe 并自动重启。下载的更新包落在 `<所选文件夹>\update`，未指定保存位置时落系统临时目录；仓库源直连失败自动切换镜像。主界面底部与关于窗口均提供「检查更新」入口，`ZJH_NO_APP_UPDATE=1` 可整体关闭自动检查与提示，检查过程只读取版本信息、不上传任何本地数据 |
 | 更新安全策略 | 行政区划抓取解析国家民政部官网，民族代码表以国标为基准、银行卡 BIN 与手机号段取辅助开源库；民族解析出 < 56 项或缺关键民族视为不完整并放弃写入；手机号段优先取压缩库 `phone2region.zdb`（约 1 MB，程序内解析），失败切换镜像重试，仍失败回退全量文本源；每次下载校验长度与数据结构，手机号段少于 3 万条、区划解析出的省级少于 25 个均视为不完整并放弃写入，确保现有数据不被覆盖 |
 
 ## 从源码运行
 
 **方式一：直接用 exe（真正不依赖本机环境，推荐）**
 
-即上面「下载即用」的 `IDNumberGenerator-v3.2.2.exe`，解释器、pillow、四份数据、底图字体全部打进单文件，双击即用。
+即上面「下载即用」的 `IDNumberGenerator-v3.2.3.exe`，解释器、pillow、四份数据、底图字体全部打进单文件，双击即用。
 
 **方式二：离线启动器（不联网、不装包、不改系统环境；仅需本机有 Python 3.8+）**
 
@@ -119,7 +120,7 @@ pyinstaller --onefile --noconsole ^
   --hidden-import=PIL.ImageFont ^
   --hidden-import=PIL.ImageFilter ^
   --hidden-import=PIL.ImageStat ^
-  --name "证件号生成器V3.2.2" ^
+  --name "证件号生成器V3.2.3" ^
   id_generator.py
 ```
 
@@ -127,14 +128,14 @@ pyinstaller --onefile --noconsole ^
 >
 > `--hidden-import=idphoto*` 也**不可省略**：主程序把 `import idphoto` 放在 `try` 里，只靠静态分析有漏收风险（表现为 exe 能启动、但点「身份证图片」提示模块未加载）。
 >
-> 本地脚本产物名为 `证件号生成器V3.2.2.exe`（沿用 V2.9.5 命名格式）；GitHub Actions 云端产物名为 `IDNumberGenerator-v3.2.2.exe`，两者程序完全一致。
+> 本地脚本产物名为 `证件号生成器V3.2.3.exe`（沿用 V2.9.5 命名格式）；GitHub Actions 云端产物名为 `IDNumberGenerator-v3.2.3.exe`，两者程序完全一致。
 >
 > 打包为单文件后，照片与联网更新数据都写入用户在「保存位置」选定的文件夹（`photos\` 与 `data\`），不受 exe 所在位置影响；只有保存位置配置本身写在 `%LOCALAPPDATA%\ZhengJianHaoGenerator\config.json`。
 
 ## 项目结构
 
 ```
-├── id_generator.py                       # 主程序（V3.2.2，六类号码 + 界面 + 证件信息与抠图设置 + 保存位置）
+├── id_generator.py                       # 主程序（V3.2.3，六类号码 + 界面 + 证件信息与抠图设置 + 保存位置）
 │                                         #   版本号唯一来源：APP_VERSION 常量
 ├── idphoto/                              # 身份证照片生成（原 idcardgenerator）
 │   ├── __init__.py
@@ -199,6 +200,7 @@ pyinstaller --onefile --noconsole ^
 | V3.2.0 | ① **保存位置由用户指定**——联网更新的四类数据与生成的证件照不再固定写到 `%LOCALAPPDATA%` 或程序目录，统一落到用户所选文件夹：数据 → `<所选文件夹>\data`，证件照 → `<所选文件夹>\photos`；选择结果记在 `%LOCALAPPDATA%\ZhengJianHaoGenerator\config.json`（`load_config` / `save_config` / `save_root` / `set_save_root`），下次启动沿用，可随时更换；**未指定保存文件夹时不做任何隐式写入**——「立即更新」「生成图片」「打开数据目录」均先弹窗要求选择，取消即不执行并给出状态提示；② **界面入口**——标题栏新增「保存位置」按钮，身份证卡说明行实时显示当前保存位置（未指定时显示「→ 未指定保存位置」，已指定时显示 `…\photos` 短路径）；③ **版本号规则改为满 9 进 1**——主版本 / 次版本 / 修订号任一位超过 9 即向高位进位（3.1.9 → 3.2.0，3.9.9 → 4.0.0），本版由 3.1.12 进位为 3.2.0 |
 | V3.2.1 | ① **启动不再产生 temp**——用户反馈启动后程序目录多出 `temp` 文件夹，根因是 V2.8 遗留的运行时目录机制：`init_runtime_dir()` 启动即在程序目录建 `temp\data` 并写 `.write_test` 探测可写、退出时 `cleanup_runtime_dir()` 删除，V3.2.0 改为用户指定保存位置后该目录已无任何实际写入，只剩副作用，异常退出还会残留；本版直接删除 `RUNTIME_ROOT` / `DATA_DIR` / `init_runtime_dir()` / `cleanup_runtime_dir()` / `user_data_dir()` / `_rmtree()`，启动流程改为 `init_save_root()` → `init_update_dir()`，`data_path()` / `runtime_file()` 只查用户保存文件夹的更新数据再回落内置资源，`restore_bundled_data()` 只清 `<所选文件夹>\data`，退出直接 `window.destroy`；② **冗余代码清理**——删除全项目死代码（`deleteValue1`~`deleteValue6`、`Org_code`、`biz_verify`、`random_birthday`、`luhn_valid`、`class BankSearch`、`_file_mdate`、`baseline_status_text` 等 16 处顶层定义）、失效常量（`MCA_SOURCE`、`MCA_SOURCE_DETAIL`、`TIER_DEFAULT`、`PHOTO_SEX_AUTO`）与未用导入（`time`、`shutil`、`tempfile`、`PIL.ImageChops` 等），pyflakes 真实问题 0、零引用顶层定义 0，六类生成与 `reset_all` 自测通过 |
 | V3.2.2 | **仓库许可文件去重**——上游 idcardgenerator 与本项目均为 GPL-3.0，`LICENSE` 与 `LICENSE.upstream-idcardgenerator` 经 MD5 校验完全一致（`E62637EA…`，35 KB），删除重复的 upstream 副本，许可全文统一以 `LICENSE` 为准，README 目录树与许可证章节同步；保留 `启动.bat` / `start.bat` 双名启动器（后者为 ASCII 文件名兜底）；功能、界面与内置数据均无变化 |
+| V3.2.3 | ① **自动联网更新软件**——启动约 2.5 秒后在后台查询 GitHub Releases 最新正式版（`/releases/latest`，直连失败自动切换 `ghproxy.net` / `gh-proxy.com` / `raw.gitmirror.com` 等镜像），发现版本号更高即提示，无需用户手动去仓库找新包；更新窗口展示当前版本 / 最新版本 / 更新包名与体积 / Release 说明，可在程序内下载并做 **SHA256 + 字节数双重校验**，校验通过后由批处理接管替换当前 exe 并自动重启（单文件 exe 运行中无法自覆盖，故走延迟替换）；更新包落在 `<所选文件夹>\update`，未指定保存位置时落系统临时目录，程序目录仍保持只读；② **软件更新提示**——主界面底部「项目仓库」同行右侧与关于窗口底部各新增「检查更新」入口，启动自动检查发现新版本时弹「发现新版本」三选提示（是 = 打开更新窗口 / 否 = 本次不再提示 / 取消 = 跳过此版本），跳过记录写入 `%LOCALAPPDATA%\ZhengJianHaoGenerator\config.json`；③ **可关闭与隐私**——`ZJH_NO_APP_UPDATE=1` 整体关闭软件自动更新检查，`ZJH_OFFLINE=1` 仍可强制全程离线，检查过程仅读取公开版本信息、不上传任何本地或用户数据，全流程不创建程序目录下的临时文件夹 |
 
 ## 数据来源与联网更新
 
@@ -231,6 +233,7 @@ pyinstaller --onefile --noconsole ^
 | V3.2.0 | `证件号生成器V3.2.0.exe`（44,935,323 字节，约 42.9 MB，SHA256 `A419BEBBE9B5FA4D3F378CE6862ACDA2752B5642E03257C84062CD53D4DA924B`）：本地 `--onefile --noconsole` 构建（PyInstaller 6.22.3 + Python 3.11.8，spec `证件号生成器V3.2.0.spec`），启动冒烟测试进程存活、窗口标题实测「证件号生成器 V3.2.0」；标题栏四按钮实测为「保存位置 / 数据更新 / 关于 / 重置」，身份证卡说明行在未指定与已指定两种状态下均无溢出，数据来源窗口底部四个按钮完整可见，关于窗口含【V3.2.0 更新】段 |
 | V3.2.1 | `证件号生成器V3.2.1.exe`（44,921,103 字节，约 42.8 MB，SHA256 `EB708D72CED1ED10EBF095C7EE858484697EACBD0FFCF42D34DF7269A821A3C1`）：本地 `--onefile --noconsole` 构建（PyInstaller 6.22.3 + Python 3.11.8，spec `证件号生成器V3.2.1.spec`），构建返回码 0、耗时约 30 秒；冒烟测试窗口标题实测「证件号生成器 V3.2.1」、进程存活；**启动前后程序目录与 `%LOCALAPPDATA%\Temp` 均未产生 `temp` 或 `ZhengJianHaoGenerator` 目录**，退出后同样不残留；关于窗口含【V3.2.1 更新】与【V3.2.0 更新】两段；`py_compile` 通过、pyflakes 真实问题 0 |
 | V3.2.2 | `证件号生成器V3.2.2.exe`（44,920,419 字节，约 42.8 MB，SHA256 `40FF56C3FF016D6501822721872F3A8AD28F961ABD0135DE3B4133CAF3A877F5`）：本地 `--onefile --noconsole` 构建（PyInstaller 6.22.3 + Python 3.11.8，spec `证件号生成器V3.2.2.spec`），构建返回码 0、耗时约 30 秒；冒烟测试窗口标题实测「证件号生成器 V3.2.2」、进程存活 10 秒；**启动前后程序目录无任何新增文件**，系统 Temp 下仅 PyInstaller onefile 解包目录 `_MEI*`（正常退出即清理）；`py_compile` 通过；本次仅仓库许可文件去重，功能、界面与内置数据与 V3.2.1 一致 |
+| V3.2.3 | `证件号生成器V3.2.3.exe`（44,955,267 字节，约 42.9 MB，SHA256 `A19F47879796559C71CE61498C2DAD4F739298E7736382F5FE3F0E3087B78B1A`）：本地 `--onefile --noconsole` 构建（PyInstaller 6.22.3 + Python 3.11.8，spec `证件号生成器V3.2.3.spec`），构建返回码 0；冒烟测试进程存活 12 秒、窗口标题实测「证件号生成器 V3.2.3」，程序目录无任何新增临时文件、系统 Temp 无残留更新脚本；更新功能实测——真实查询 Releases latest 解析出版本 / 资产名 / 体积 / SHA256，本地下载 33,243,010 字节后逐项校验一致（SHA256 `FDB5E914…`），伪造更高版本时更新窗口正确渲染「发现新版本」与下载按钮，启动自动提示三选弹窗（是 = 开窗 / 否 = 本次不提示 / 取消 = 跳过该版本）与主界面、关于窗口的「检查更新」入口均正常打开更新窗口；自替换批处理在含空格与 `&` 的路径下实测可完成覆盖、重启与自删；`py_compile` 通过 |
 
 ## 自动打包（GitHub Actions）
 
