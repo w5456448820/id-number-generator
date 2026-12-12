@@ -94,7 +94,7 @@ from tkinter import font as tkfont
 # 程序内所有可见版本号一律引用这两个常量，禁止再写裸字符串，避免出现
 # 「界面 V3.1、构建产物 3.1.1、源码注释 V3.1.5」这类多轨并存。
 # -----------------------------------------------------------------------------
-APP_VERSION = "3.2.3"               # 语义版本号：exe / spec / README / 关于窗口
+APP_VERSION = "3.2.4"               # 语义版本号：exe / spec / README / 关于窗口
 APP_VERSION_TAG = "V" + APP_VERSION  # 界面显示用（带 V 前缀）
 
 
@@ -343,6 +343,11 @@ LINK_H    = "#0B4A94"    # 链接悬停色
 # 项目仓库地址：主界面底部（水平居中，位于合规声明滚动区上方）与关于窗口展示，
 # 点击调用系统默认浏览器打开
 REPO_URL = "https://github.com/w5456448820/id-number-generator"
+
+# ---- 问题反馈（V3.2.4 新增） ------------------------------------------------
+# 主界面底部左侧与关于窗口均提供「问题反馈」入口：点击打开 GitHub Issue 新建页，
+# 标题与正文自动预填软件版本与运行环境，用户只需补充问题描述即可提交。
+FEEDBACK_URL = REPO_URL + "/issues/new"
 
 # ---- 软件自身版本更新（V3.2.3 新增） ----------------------------------------
 # 只查 GitHub Releases 的正式版（latest），发现更高版本时给出更新提示；
@@ -2309,6 +2314,57 @@ def open_repo(_event=None):
     return "break"
 
 
+def feedback_body():
+    """问题反馈正文模板：自动带入软件版本与运行环境，便于定位问题"""
+    try:
+        import platform
+        sys_txt = "%s %s (%s)" % (platform.system(), platform.release(),
+                                  platform.version())
+        py_txt = platform.python_version()
+    except Exception:
+        sys_txt, py_txt = "", ""
+    lines = [
+        "<!-- 请按下方分节填写；涉及隐私的号码 / 照片请自行打码或删除 -->",
+        "",
+        "**问题描述**",
+        "",
+        "",
+        "**复现步骤**",
+        "1. ",
+        "",
+        "**期望结果**",
+        "",
+        "",
+        "**运行环境**",
+        "- 软件版本：" + APP_VERSION_TAG,
+        "- 操作系统：" + sys_txt,
+        "- Python：" + py_txt,
+    ]
+    return "\n".join(lines)
+
+
+def open_feedback(_event=None):
+    """用系统默认浏览器打开问题反馈页（GitHub Issue 新建页，预填版本与环境）"""
+    url = FEEDBACK_URL
+    try:
+        from urllib.parse import quote
+        url = (FEEDBACK_URL
+               + "?title=" + quote("[问题反馈] ")
+               + "&body=" + quote(feedback_body()))
+    except Exception:
+        url = FEEDBACK_URL
+    try:
+        if webbrowser.open(url):
+            return "break"
+    except Exception:
+        pass
+    try:
+        os.startfile(FEEDBACK_URL)  # Windows 兜底（不带预填参数）
+    except Exception:
+        pass
+    return "break"
+
+
 # =============================================================================
 # 七、事件处理
 # =============================================================================
@@ -3977,6 +4033,9 @@ V2.9.5  修复收缩：最小客户区由基准（DPI 放大后）改为基准 �
 V3.2.3  新增自动联网更新软件与软件更新提示：启动后台比对 GitHub Releases 最新正式
         版，发现更高版本弹窗提示，可在程序内下载校验并替换重启；主界面底部与关于
         窗口均提供「检查更新」入口，更新检查可用 ZJH_NO_APP_UPDATE=1 整体关闭
+V3.2.4  新增「问题反馈」入口：主界面底部左侧与关于窗口均可一键打开 GitHub Issue
+        新建页，自动预填软件版本、操作系统与 Python 版本，用户只需补充问题描述；
+        修复关于窗口「项目仓库」链接被底部按钮遮挡的问题（链接改为独占一行）
 """
 
 
@@ -4004,20 +4063,25 @@ def about1():
     box.pack(side="left", fill="both", expand=True)
     holder.place(x=sp(16), y=sp(44), width=W - sp(32), height=sp(430))
 
-    H = sp(44) + sp(430) + sp(56)
+    H = sp(44) + sp(430) + sp(78)
     win.geometry("%dx%d+%d+%d" % (W, H,
                                   window.winfo_rootx() + sp(24),
                                   window.winfo_rooty() + sp(40)))
+    # 底部按钮行：关闭 / 检查更新 / 问题反馈，三键等宽同高、间距 8，右缘 sp(320)
     flat_btn(win, "关 闭", win.destroy, 16, 44 + 430 + 12, 96, 32)
-    # V3.2.3：关于窗口新增「检查更新」入口（与关闭按钮同一行右侧）
+    # V3.2.3：关于窗口新增「检查更新」入口（与关闭按钮同一行）
     flat_btn(win, "检查更新", check_app_update_click, 120, 44 + 430 + 12, 96, 32,
+             bg=HDR_BTN, hover=HDR_BTN_H)
+    # V3.2.4：关于窗口新增「问题反馈」入口
+    flat_btn(win, "问题反馈", open_feedback, 224, 44 + 430 + 12, 96, 32,
              bg=HDR_BTN, hover=HDR_BTN_H)
 
     # 项目仓库链接：完整地址 + 下划线 + 手型光标，点击用系统默认浏览器打开
+    # V3.2.4 修复遮挡：链接移到按钮行下方独占一行（y=524），不再与按钮重叠
     repo_win_lbl = Label(win, text="项目仓库：" + REPO_URL,
                          font=(F_UI, FS(8), "underline"), bg=BG, fg=LINK,
                          anchor="w", bd=0, cursor="hand2")
-    repo_win_lbl.place(x=sp(124), y=sp(494))
+    repo_win_lbl.place(x=sp(16), y=sp(524))
     repo_win_lbl.bind("<Button-1>", open_repo)
     repo_win_lbl.bind("<Enter>", lambda e: repo_win_lbl.configure(fg=LINK_H))
     repo_win_lbl.bind("<Leave>", lambda e: repo_win_lbl.configure(fg=LINK))
@@ -4752,6 +4816,17 @@ upd_lnk.place(relx=1.0, x=-sp(16), y=sp(652), anchor="ne")
 upd_lnk.bind("<Button-1>", check_app_update_click)
 upd_lnk.bind("<Enter>", lambda e: upd_lnk.configure(fg=LINK_H))
 upd_lnk.bind("<Leave>", lambda e: upd_lnk.configure(fg=LINK))
+
+# ---- 9.10.2 「问题反馈」入口（V3.2.4） ----
+# 与仓库链接同一行、贴窗口左缘（x=sp(16)）：仓库链接居中、检查更新在右，
+# 三者互不重叠；窄窗口（最小客户区 = 基准 ×72%=942）下仍有余量。
+# 点击打开 GitHub Issue 新建页，标题与正文预填软件版本与运行环境。
+fb_lnk = Label(window, text="问题反馈", font=(F_UI, FS(8), "underline"),
+               bg=BG, fg=LINK, bd=0, cursor="hand2", anchor="w")
+fb_lnk.place(x=sp(16), y=sp(652), anchor="nw")
+fb_lnk.bind("<Button-1>", open_feedback)
+fb_lnk.bind("<Enter>", lambda e: fb_lnk.configure(fg=LINK_H))
+fb_lnk.bind("<Leave>", lambda e: fb_lnk.configure(fg=LINK))
 
 
 # ---- 9.11 底部合规声明区（自适应：放得下静态展示，放不下首尾相接滚动） ----
