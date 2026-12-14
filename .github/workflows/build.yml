@@ -50,6 +50,7 @@ jobs:
             --add-data "pca-code.json;." `
             --add-data "banks.json;." `
             --add-data "phonearea.json;." `
+            --add-data "nations.json;." `
             --add-data "app.ico;." `
             --add-data "idphoto/usedres;idphoto/usedres" `
             --hidden-import=idphoto `

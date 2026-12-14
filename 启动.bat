@@ -2,10 +2,10 @@
 setlocal EnableDelayedExpansion
 chcp 65001 >nul 2>&1
 cd /d "%~dp0"
-title 证件号生成器 Pro - 离线启动器
+title 证件号生成器 - 离线启动器
 
 REM ============================================================
-REM  离线启动器  (V3.1.6)  —— 全程不联网、不装包、不改系统环境
+REM  离线启动器（V3.2.4）—— 全程不联网、不装包、不改系统环境
 REM  1) 只用本机已安装的 Python 3 (>=3.8)，绝不下载解释器
 REM  2) 缺 pillow 时，从随包 wheels/ 就地解压到 runtime/pydeps/，
 REM     通过 PYTHONPATH 挂载；不调用 pip、不写系统 site-packages
@@ -15,7 +15,7 @@ REM ============================================================
 
 echo.
 echo ============================================================
-echo          证件号生成器 Pro  离线启动器（不联网）
+echo          证件号生成器  离线启动器（不联网）
 echo ============================================================
 echo.
 
@@ -98,7 +98,7 @@ echo [错误] 本机未安装 Python 3.8+，本启动器不会联网下载。
 echo.
 echo   离线解决办法（任选其一）：
 echo   1^) 安装 Python 3.8+（安装时务必勾选 "Add to PATH"），装完重跑本脚本；
-echo   2^) 不想装环境：直接用 Releases 里的 IDNumberGenerator-v3.1.6.exe，
+echo   2^) 不想装环境：直接用 Releases 页面里最新的 IDNumberGenerator-*.exe，
 echo      它是打包好的单文件，双击即用，完全不需要 Python、也不需要联网。
 echo.
 pause
